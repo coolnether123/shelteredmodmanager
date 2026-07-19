@@ -3,6 +3,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using Manager.Core;
 using ShelteredModManager.Update;
 
@@ -18,6 +21,12 @@ namespace Manager.Core.Services
         public string UpdaterPath { get; set; }
         public string Version { get; set; }
         public bool RequiresElevation { get; set; }
+    }
+
+    public sealed class ManagerUpdateArchiveHashExpectation
+    {
+        public string ExpectedMd5 { get; set; }
+        public string ReleaseMetadata { get; set; }
     }
 
     public sealed class ManagerSelfUpdateService
@@ -71,6 +80,15 @@ namespace Manager.Core.Services
             string expectedVersion,
             out string errorMessage)
         {
+            return DownloadAndStage(downloadUrl, expectedVersion, null, out errorMessage);
+        }
+
+        public ManagerUpdateStage DownloadAndStage(
+            string downloadUrl,
+            string expectedVersion,
+            ManagerUpdateArchiveHashExpectation hashExpectation,
+            out string errorMessage)
+        {
             errorMessage = null;
             if (string.IsNullOrEmpty(downloadUrl))
             {
@@ -85,6 +103,11 @@ namespace Manager.Core.Services
             {
                 if (!DownloadBounded(downloadUrl, context.ArchivePath, out errorMessage))
                     return null;
+                if (!VerifyDownloadedArchiveHashes(context.ArchivePath, hashExpectation, out errorMessage))
+                {
+                    DeleteStagedArchive(context.ArchivePath);
+                    return null;
+                }
                 return ExtractAndValidateStage(context, expectedVersion, out errorMessage);
             }
             catch (Exception ex)
@@ -315,6 +338,104 @@ namespace Manager.Core.Services
                 errorMessage = "Manager update download failed: " + ex.Message;
                 return false;
             }
+        }
+
+        private static bool VerifyDownloadedArchiveHashes(
+            string archivePath,
+            ManagerUpdateArchiveHashExpectation expectation,
+            out string errorMessage)
+        {
+            errorMessage = null;
+            string expectedMd5 = expectation != null ? NormalizeHexHash(expectation.ExpectedMd5, 32) : string.Empty;
+            string expectedSha256 = ExtractSha256Expectation(expectation != null ? expectation.ReleaseMetadata : null);
+
+            bool hasMd5Input = expectation != null && !string.IsNullOrEmpty(expectation.ExpectedMd5);
+            if (hasMd5Input && string.IsNullOrEmpty(expectedMd5))
+            {
+                errorMessage = "Nexus returned an invalid MD5 hash for the manager update.";
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(expectedMd5))
+            {
+                string actualMd5 = ComputeFileHash(archivePath, MD5.Create());
+                if (!string.Equals(actualMd5, expectedMd5, StringComparison.OrdinalIgnoreCase))
+                {
+                    errorMessage = "Manager update archive MD5 verification failed. Expected " +
+                        expectedMd5 + " but downloaded " + actualMd5 + ".";
+                    return false;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(expectedSha256))
+            {
+                string actualSha256 = ComputeFileHash(archivePath, SHA256.Create());
+                if (!string.Equals(actualSha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    errorMessage = "Manager update archive SHA-256 verification failed. Expected " +
+                        expectedSha256 + " but downloaded " + actualSha256 + ".";
+                    return false;
+                }
+            }
+
+            if (string.IsNullOrEmpty(expectedMd5) && string.IsNullOrEmpty(expectedSha256))
+                Trace.TraceWarning("Nexus manager update metadata did not include an archive hash; continuing without cryptographic archive verification.");
+
+            return true;
+        }
+
+        private static string ComputeFileHash(string path, HashAlgorithm algorithm)
+        {
+            using (algorithm)
+            using (FileStream stream = File.OpenRead(path))
+            {
+                byte[] hash = algorithm.ComputeHash(stream);
+                var builder = new StringBuilder(hash.Length * 2);
+                for (int i = 0; i < hash.Length; i++)
+                    builder.Append(hash[i].ToString("x2"));
+                return builder.ToString();
+            }
+        }
+
+        private static string ExtractSha256Expectation(string metadata)
+        {
+            if (string.IsNullOrEmpty(metadata))
+                return string.Empty;
+
+            Match match = Regex.Match(metadata, @"sha256\s*:\s*([0-9a-fA-F]{64})(?![0-9a-fA-F])", RegexOptions.IgnoreCase);
+            return match.Success ? match.Groups[1].Value.ToLowerInvariant() : string.Empty;
+        }
+
+        private static string NormalizeHexHash(string value, int length)
+        {
+            if (string.IsNullOrEmpty(value))
+                return string.Empty;
+
+            string trimmed = value.Trim();
+            if (trimmed.Length != length)
+                return string.Empty;
+
+            for (int i = 0; i < trimmed.Length; i++)
+            {
+                char c = trimmed[i];
+                bool isHex = (c >= '0' && c <= '9') ||
+                    (c >= 'a' && c <= 'f') ||
+                    (c >= 'A' && c <= 'F');
+                if (!isHex)
+                    return string.Empty;
+            }
+
+            return trimmed.ToLowerInvariant();
+        }
+
+        private static void DeleteStagedArchive(string archivePath)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(archivePath) && File.Exists(archivePath))
+                    File.Delete(archivePath);
+            }
+            catch { }
         }
 
         private static string ResolveStagedSmmPath(string extractPath)

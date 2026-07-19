@@ -975,6 +975,8 @@ query modFiles($modId: ID!, $gameId: ID!){
     primary
     manager
     uri
+    description
+    changelogText
   }
 }";
 
@@ -1003,6 +1005,11 @@ query modFiles($modId: ID!, $gameId: ID!){
                 file.FileId = ReadFirstIntLike(node, "fileId", "file_id");
                 file.Name = ReadString(node, "name");
                 file.Version = ReadString(node, "version");
+                file.Description = ReadString(node, "description");
+                // GraphQL v2 exposes changelogText and no md5 field (live-introspected
+                // 2026-07-19); md5 arrives only via the REST fallback path.
+                file.Changelog = ReadFirstString(node, "changelogText", "changelog");
+                file.Md5 = ReadFirstString(node, "md5", "MD5");
                 file.UnixDate = ReadInt(node, "date");
                 file.Category = ReadString(node, "category");
                 file.Primary = ReadFirstIntLike(node, "primary", "is_primary");
@@ -1245,6 +1252,9 @@ query modFiles($modId: ID!, $gameId: ID!){
             file.FileId = ReadInt(node, "game_scoped_id");
             file.Name = ReadString(node, "name");
             file.Version = ReadString(node, "version");
+            file.Description = ReadString(node, "description");
+            file.Changelog = ReadString(node, "changelog");
+            file.Md5 = ReadFirstString(node, "md5", "MD5");
             file.Category = ReadString(node, "category");
             file.UploadedAtUtc = ReadDateTime(node, "uploaded_at");
             file.Primary = ReadFirstIntLike(node, "primary", "is_primary");
@@ -1262,6 +1272,9 @@ query modFiles($modId: ID!, $gameId: ID!){
             file.FileId = ReadFirstIntLike(node, "file_id", "fileId", "game_scoped_id");
             file.Name = ReadFirstString(node, "name", "file_name");
             file.Version = ReadFirstString(node, "version", "mod_version");
+            file.Description = ReadFirstString(node, "description", "desc");
+            file.Changelog = ReadFirstString(node, "changelog", "change_log");
+            file.Md5 = ReadFirstString(node, "md5", "MD5");
             file.UnixDate = ReadFirstIntLike(node, "uploaded_timestamp", "date");
             file.Category = ReadFirstString(node, "category_name", "category");
             file.Primary = ReadFirstIntLike(node, "is_primary", "primary");

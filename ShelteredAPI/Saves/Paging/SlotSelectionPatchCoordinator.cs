@@ -11,8 +11,25 @@ using UnityEngine;
 namespace ShelteredAPI.Saves.Paging{
     internal static class SlotSelectionPatchCoordinator
     {
+        private sealed class PendingDeleteIntent
+        {
+            public SlotSelectionPanel Panel;
+            public int Page;
+            public int UiSlotIndex;
+            public int AbsoluteSlot;
+            public string ScenarioId;
+            public string EntryId;
+            public SaveBackupSnapshotInfo Snapshot;
+        }
+
+        private static readonly Dictionary<SlotSelectionPanel, PendingDeleteIntent> PendingDeleteIntents =
+            new Dictionary<SlotSelectionPanel, PendingDeleteIntent>();
+        private static readonly Dictionary<SlotSelectionPanel, PendingDeleteIntent> StagedDeleteIntents =
+            new Dictionary<SlotSelectionPanel, PendingDeleteIntent>();
+
         internal static void Initialize(SlotSelectionPanel panel)
         {
+            ClearDeleteIntent(panel);
             PagingManager.Initialize(panel);
         }
 
@@ -159,8 +176,60 @@ namespace ShelteredAPI.Saves.Paging{
             return page == 0 ? HandleVanillaSlotChosen(panel) : HandleCustomSlotChosen(panel, page);
         }
 
+        internal static void SaveSlotButtonOnClickPrefix(SaveSlotButton button)
+        {
+            if (button == null || UICamera.currentTouchID != -2)
+                return;
+
+            try
+            {
+                SlotSelectionPanel panel = Traverse.Create(button).Field("m_slotSelectionPanel").GetValue<SlotSelectionPanel>();
+                if (panel == null)
+                    return;
+
+                int uiSlotIndex = button.slotNumber;
+                if (uiSlotIndex < 0)
+                    return;
+
+                StagedDeleteIntents[panel] = CaptureDeleteIntent(panel, uiSlotIndex);
+            }
+            catch (Exception ex)
+            {
+                MMLog.WriteWarning("[OnDeleteMessageBox] Could not capture save-slot delete intent: " + ex.Message);
+            }
+        }
+
+        internal static void PromptDeleteCurrentSlotPrefix(SlotSelectionPanel panel)
+        {
+            if (panel == null)
+                return;
+
+            try
+            {
+                PendingDeleteIntent intent;
+                if (StagedDeleteIntents.TryGetValue(panel, out intent) && intent != null)
+                {
+                    StagedDeleteIntents.Remove(panel);
+                    PendingDeleteIntents[panel] = intent;
+                    return;
+                }
+
+                int selectedSlotIndex = Traverse.Create(panel).Field("m_selectedSlot").GetValue<int>();
+                if (selectedSlotIndex < 0)
+                    return;
+
+                PendingDeleteIntents[panel] = CaptureDeleteIntent(panel, selectedSlotIndex);
+            }
+            catch (Exception ex)
+            {
+                MMLog.WriteWarning("[PromptDeleteCurrentSlot] Could not bind save-slot delete intent: " + ex.Message);
+            }
+        }
+
         internal static bool OnCancelPrefix(SlotSelectionPanel panel)
         {
+            ClearDeleteIntent(panel);
+
             if (!SaveSnapshotBrowserState.IsActive(panel))
                 return true;
 
@@ -184,6 +253,12 @@ namespace ShelteredAPI.Saves.Paging{
                     {
                         var t = Traverse.Create(panel);
                         int selectedSlotIndex = t.Field("m_selectedSlot").GetValue<int>();
+                        string consistencyError;
+                        if (!ValidateDeleteIntent(panel, selectedSlotIndex, (SaveEntry)null, out consistencyError))
+                        {
+                            ShowDeleteConsistencyFailure(consistencyError);
+                            return false;
+                        }
                         int absoluteSlot = selectedSlotIndex + 1;
 
                         MMLog.WriteDebug("[OnDeleteMessageBox] Detected vanilla save deletion for Slot " + absoluteSlot + ". Cleaning up metadata...");
@@ -199,29 +274,47 @@ namespace ShelteredAPI.Saves.Paging{
                     }
                     catch (Exception ex)
                     {
+                        ClearDeleteIntent(panel);
                         MMLog.WriteError("[OnDeleteMessageBox] Error cleaning up vanilla slot metadata: " + ex);
                         ShowDeletePreservationFailure(ex.Message);
                         return false;
                     }
+                }
+                else
+                {
+                    ClearDeleteIntent(panel);
                 }
 
                 return true;
             }
 
             if (response != 1)
+            {
+                ClearDeleteIntent(panel);
                 return false;
+            }
 
             try
             {
                 var t = Traverse.Create(panel);
                 int selectedSlotIndex = t.Field("m_selectedSlot").GetValue<int>();
                 if (selectedSlotIndex > 2)
+                {
+                    ClearDeleteIntent(panel);
                     return true;
+                }
 
                 SlotPagingScope scope = SlotPagingScopeResolver.Resolve(panel);
                 var entry = scope.FindByUIPosition(selectedSlotIndex + 1, page, 3, false);
                 if (entry != null)
                 {
+                    string consistencyError;
+                    if (!ValidateDeleteIntent(panel, selectedSlotIndex, entry, out consistencyError))
+                    {
+                        ShowDeleteConsistencyFailure(consistencyError);
+                        return false;
+                    }
+
                     MMLog.WriteDebug("[OnDeleteMessageBox] Deleting custom slot " + entry.absoluteSlot
                         + " scenario=" + scope.StorageScenarioId + "...");
                     string deleteError;
@@ -238,6 +331,7 @@ namespace ShelteredAPI.Saves.Paging{
                 }
                 else
                 {
+                    ClearDeleteIntent(panel);
                     MMLog.WriteWarning("[OnDeleteMessageBox] Could not find entry to delete at physical slot " + (selectedSlotIndex + 1) + " page " + page);
                 }
 
@@ -245,6 +339,7 @@ namespace ShelteredAPI.Saves.Paging{
             }
             catch (Exception ex)
             {
+                ClearDeleteIntent(panel);
                 MMLog.WriteError("OnDeleteMessageBox Prefix patch error: " + ex);
                 return true;
             }
@@ -262,19 +357,48 @@ namespace ShelteredAPI.Saves.Paging{
                 false);
         }
 
+        private static void ShowDeleteConsistencyFailure(string error)
+        {
+            string message = "The confirmed row does not match the panel's internal selection, and no save was deleted.";
+            if (!string.IsNullOrEmpty(error))
+                message += "\n" + error;
+
+            MMLog.WriteError("[OnDeleteMessageBox] " + message.Replace('\n', ' '));
+            MessageBox.Show(
+                MessageBoxButtons.Okay_Button,
+                message,
+                null,
+                null,
+                null,
+                false);
+        }
+
         private static bool HandleSnapshotDeleteMessageBox(SlotSelectionPanel panel, int response)
         {
             if (response != 1)
+            {
+                ClearDeleteIntent(panel);
                 return false;
+            }
 
             try
             {
                 var t = Traverse.Create(panel);
                 int selectedSlotIndex = t.Field("m_selectedSlot").GetValue<int>();
                 if (selectedSlotIndex < 0 || selectedSlotIndex > 2)
+                {
+                    ClearDeleteIntent(panel);
                     return false;
+                }
 
                 SaveBackupSnapshotInfo snapshot = SaveSnapshotBrowserState.GetSnapshotAt(panel, selectedSlotIndex);
+                string consistencyError;
+                if (!ValidateDeleteIntent(panel, selectedSlotIndex, snapshot, out consistencyError))
+                {
+                    ShowDeleteConsistencyFailure(consistencyError);
+                    return false;
+                }
+
                 if (snapshot == null)
                 {
                     MMLog.WriteWarning("[SnapshotBrowser] Could not find snapshot to delete at physical slot "
@@ -300,6 +424,7 @@ namespace ShelteredAPI.Saves.Paging{
             }
             catch (Exception ex)
             {
+                ClearDeleteIntent(panel);
                 MMLog.WriteError("[SnapshotBrowser] Snapshot delete error: " + ex);
                 MessageBox.Show(MessageBoxButtons.Okay_Button,
                     "Failed to delete backup snapshot:\n" + ex.Message,
@@ -310,6 +435,123 @@ namespace ShelteredAPI.Saves.Paging{
             }
 
             return false;
+        }
+
+        private static PendingDeleteIntent CaptureDeleteIntent(SlotSelectionPanel panel, int uiSlotIndex)
+        {
+            PendingDeleteIntent intent = new PendingDeleteIntent
+            {
+                Panel = panel,
+                Page = PagingManager.GetPage(panel),
+                UiSlotIndex = uiSlotIndex,
+                ScenarioId = "Standard",
+                AbsoluteSlot = uiSlotIndex + 1
+            };
+
+            if (SaveSnapshotBrowserState.IsActive(panel))
+            {
+                intent.Snapshot = SaveSnapshotBrowserState.GetSnapshotAt(panel, uiSlotIndex);
+                if (intent.Snapshot != null)
+                {
+                    intent.ScenarioId = intent.Snapshot.ScenarioId;
+                    intent.AbsoluteSlot = intent.Snapshot.Entry != null ? intent.Snapshot.Entry.absoluteSlot : intent.AbsoluteSlot;
+                    intent.EntryId = intent.Snapshot.Entry != null ? intent.Snapshot.Entry.id : null;
+                }
+            }
+            else if (intent.Page > 0)
+            {
+                SlotPagingScope scope = SlotPagingScopeResolver.Resolve(panel);
+                SaveEntry entry = scope.FindByUIPosition(uiSlotIndex + 1, intent.Page, 3, false);
+                intent.ScenarioId = scope.StorageScenarioId;
+                intent.AbsoluteSlot = entry != null ? entry.absoluteSlot : scope.GetAbsoluteSlot(intent.Page, uiSlotIndex, 3);
+                intent.EntryId = entry != null ? entry.id : null;
+            }
+
+            return intent;
+        }
+
+        private static bool ValidateDeleteIntent(
+            SlotSelectionPanel panel,
+            int selectedSlotIndex,
+            SaveEntry entry,
+            out string error)
+        {
+            return ValidateDeleteIntent(panel, selectedSlotIndex, entry, null, out error);
+        }
+
+        private static bool ValidateDeleteIntent(
+            SlotSelectionPanel panel,
+            int selectedSlotIndex,
+            SaveBackupSnapshotInfo snapshot,
+            out string error)
+        {
+            return ValidateDeleteIntent(panel, selectedSlotIndex, null, snapshot, out error);
+        }
+
+        private static bool ValidateDeleteIntent(
+            SlotSelectionPanel panel,
+            int selectedSlotIndex,
+            SaveEntry entry,
+            SaveBackupSnapshotInfo snapshot,
+            out string error)
+        {
+            error = null;
+            PendingDeleteIntent intent;
+            if (panel == null || !PendingDeleteIntents.TryGetValue(panel, out intent) || intent == null)
+                return true;
+
+            PendingDeleteIntents.Remove(panel);
+            int page = PagingManager.GetPage(panel);
+            if (intent.Page != page)
+            {
+                error = "Delete was requested on page " + intent.Page + " but confirmed on page " + page + ".";
+                return false;
+            }
+
+            if (intent.UiSlotIndex != selectedSlotIndex)
+            {
+                error = "Delete was requested for row " + (intent.UiSlotIndex + 1)
+                    + " but panel state selected row " + (selectedSlotIndex + 1) + ".";
+                return false;
+            }
+
+            if (entry != null)
+            {
+                string scenarioId = string.IsNullOrEmpty(intent.ScenarioId) ? "Standard" : intent.ScenarioId;
+                string entryScenarioId = string.IsNullOrEmpty(entry.scenarioId) ? scenarioId : entry.scenarioId;
+                if (!string.Equals(scenarioId, entryScenarioId, StringComparison.OrdinalIgnoreCase)
+                    || intent.AbsoluteSlot != entry.absoluteSlot
+                    || (!string.IsNullOrEmpty(intent.EntryId) && !string.Equals(intent.EntryId, entry.id, StringComparison.Ordinal)))
+                {
+                    error = "Delete target changed from scenario=" + scenarioId + " slot=" + intent.AbsoluteSlot
+                        + " saveId=" + (intent.EntryId ?? "<none>")
+                        + " to scenario=" + entryScenarioId + " slot=" + entry.absoluteSlot
+                        + " saveId=" + (entry.id ?? "<none>") + ".";
+                    return false;
+                }
+            }
+
+            if (snapshot != null && intent.Snapshot != null)
+            {
+                string intentSnapshotId = intent.Snapshot.Ref != null ? intent.Snapshot.Ref.SnapshotId : "<none>";
+                string snapshotId = snapshot.Ref != null ? snapshot.Ref.SnapshotId : "<none>";
+                if (!string.Equals(intentSnapshotId, snapshotId, StringComparison.Ordinal))
+                {
+                    error = "Delete target changed from snapshot=" + intentSnapshotId + " to snapshot=" + snapshotId + ".";
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static void ClearDeleteIntent(SlotSelectionPanel panel)
+        {
+            if (panel == null)
+                return;
+
+            StagedDeleteIntents.Remove(panel);
+            PendingDeleteIntents.Remove(panel);
         }
 
         private static void RefreshSnapshotBrowserAfterDelete(SlotSelectionPanel panel)

@@ -59,6 +59,7 @@ namespace Manager.Views
         private string _pendingManagerUpdateDomain = string.Empty;
         private int _pendingManagerUpdateFileId;
         private string _pendingManagerUpdateVersion = string.Empty;
+        private ManagerUpdateArchiveHashExpectation _pendingManagerUpdateHashExpectation;
         private DateTime _pendingManagerUpdateExpiresUtc = DateTime.MinValue;
         private bool _managerUpdateInProgress;
         private int _latestRequestToken;
@@ -962,7 +963,10 @@ namespace Manager.Views
                     return;
                 }
 
-                DownloadAndApplyManagerUpdate(downloadUrl, file.Version ?? remote.Version);
+                DownloadAndApplyManagerUpdate(
+                    downloadUrl,
+                    file.Version ?? remote.Version,
+                    BuildManagerUpdateHashExpectation(file, remote));
             });
         }
 
@@ -975,6 +979,7 @@ namespace Manager.Views
                     _pendingManagerUpdateDomain = remote.GameDomain ?? string.Empty;
                     _pendingManagerUpdateFileId = file.FileId;
                     _pendingManagerUpdateVersion = file.Version ?? remote.Version ?? string.Empty;
+                    _pendingManagerUpdateHashExpectation = BuildManagerUpdateHashExpectation(file, remote);
                     _pendingManagerUpdateExpiresUtc = DateTime.UtcNow.AddMinutes(15);
 
                     string registrationError;
@@ -1021,6 +1026,7 @@ namespace Manager.Views
             }
 
             string expectedVersion = _pendingManagerUpdateVersion;
+            ManagerUpdateArchiveHashExpectation hashExpectation = _pendingManagerUpdateHashExpectation;
             ClearPendingManagerUpdate();
             _checkManagerButton.Enabled = false;
             _managerStatusLabel.Text = "SMM: authorization received...";
@@ -1057,8 +1063,10 @@ namespace Manager.Views
                     return;
                 }
 
-                DownloadAndApplyManagerUpdate(downloadUrl,
-                    !string.IsNullOrEmpty(expectedVersion) ? expectedVersion : requestedFile.Version);
+                DownloadAndApplyManagerUpdate(
+                    downloadUrl,
+                    !string.IsNullOrEmpty(expectedVersion) ? expectedVersion : requestedFile.Version,
+                    hashExpectation);
             });
         }
 
@@ -1067,6 +1075,7 @@ namespace Manager.Views
             _pendingManagerUpdateDomain = string.Empty;
             _pendingManagerUpdateFileId = 0;
             _pendingManagerUpdateVersion = string.Empty;
+            _pendingManagerUpdateHashExpectation = null;
             _pendingManagerUpdateExpiresUtc = DateTime.MinValue;
         }
 
@@ -1086,12 +1095,43 @@ namespace Manager.Views
             catch { return false; }
         }
 
-        private void DownloadAndApplyManagerUpdate(string downloadUrl, string expectedVersion)
+        private static ManagerUpdateArchiveHashExpectation BuildManagerUpdateHashExpectation(
+            NexusRemoteModFile file,
+            NexusRemoteMod remote)
+        {
+            var metadata = new StringBuilder();
+            string[] metadataParts =
+            {
+                file != null ? file.Description : null,
+                file != null ? file.Changelog : null,
+                remote != null ? remote.Summary : null,
+                remote != null ? remote.Description : null
+            };
+            for (int i = 0; i < metadataParts.Length; i++)
+            {
+                if (string.IsNullOrEmpty(metadataParts[i]))
+                    continue;
+                if (metadata.Length > 0)
+                    metadata.AppendLine();
+                metadata.Append(metadataParts[i]);
+            }
+
+            return new ManagerUpdateArchiveHashExpectation
+            {
+                ExpectedMd5 = file != null ? file.Md5 : string.Empty,
+                ReleaseMetadata = metadata.ToString()
+            };
+        }
+
+        private void DownloadAndApplyManagerUpdate(
+            string downloadUrl,
+            string expectedVersion,
+            ManagerUpdateArchiveHashExpectation hashExpectation)
         {
             SetManagerUpdateStatus("SMM: downloading update...");
             string error;
             ManagerUpdateStage stage = _managerUpdateService.DownloadAndStage(
-                downloadUrl, expectedVersion, out error);
+                downloadUrl, expectedVersion, hashExpectation, out error);
             if (stage == null || !string.IsNullOrEmpty(error))
             {
                 FinishManagerUpdateError(!string.IsNullOrEmpty(error)

@@ -61,6 +61,51 @@ Assert-SourcePattern `
     "OnDeleteMessageBox\.VanillaCleanup.*?out deleteError\)\).*?ShowDeletePreservationFailure\(deleteError\);\s*return false;"
 
 Assert-SourcePattern `
+    "delete intent capture binds at prompt open" `
+    "ShelteredAPI\Saves\Paging\SlotSelectionPatches.cs" `
+    "HarmonyPatch\(typeof\(SaveSlotButton\),\s*""OnClick""\).*?SaveSlotButtonOnClickPrefix\(__instance\).*?HarmonyPatch\(typeof\(SlotSelectionPanel\),\s*""PromptDeleteCurrentSlot""\).*?PromptDeleteCurrentSlotPrefix\(__instance\)"
+
+Assert-SourcePattern `
+    "vanilla delete validates intent before delete call" `
+    "ShelteredAPI\Saves\Paging\SlotSelectionPatchCoordinator.cs" `
+    "ValidateDeleteIntent\(panel,\s*selectedSlotIndex,\s*\(SaveEntry\)null,\s*out consistencyError\).*?SaveDeleteRouter\.DeleteAbsoluteSlot\(\s*absoluteSlot"
+
+Assert-SourcePattern `
+    "custom delete validates intent before delete call" `
+    "ShelteredAPI\Saves\Paging\SlotSelectionPatchCoordinator.cs" `
+    "ValidateDeleteIntent\(panel,\s*selectedSlotIndex,\s*entry,\s*out consistencyError\).*?SaveDeleteRouter\.DeleteAbsoluteSlot\(\s*scope\.StorageScenarioId,\s*entry\.absoluteSlot"
+
+Assert-SourcePattern `
+    "snapshot delete validates intent before delete call" `
+    "ShelteredAPI\Saves\Paging\SlotSelectionPatchCoordinator.cs" `
+    "ValidateDeleteIntent\(panel,\s*selectedSlotIndex,\s*snapshot,\s*out consistencyError\).*?SaveBackupService\.DeleteSnapshot\(snapshot,\s*out error\)"
+
+Assert-SourcePattern `
+    "page zero delete cancel clears intent" `
+    "ShelteredAPI\Saves\Paging\SlotSelectionPatchCoordinator.cs" `
+    "if\s*\(page\s*==\s*0\).*?else\s*\{\s*ClearDeleteIntent\(panel\);\s*\}.*?return true;"
+
+Assert-SourcePattern `
+    "custom delete cancel clears intent" `
+    "ShelteredAPI\Saves\Paging\SlotSelectionPatchCoordinator.cs" `
+    "if\s*\(response\s*!=\s*1\)\s*\{\s*ClearDeleteIntent\(panel\);\s*return false;\s*\}"
+
+Assert-SourcePattern `
+    "custom delete missing entry clears intent" `
+    "ShelteredAPI\Saves\Paging\SlotSelectionPatchCoordinator.cs" `
+    "else\s*\{\s*ClearDeleteIntent\(panel\);\s*MMLog\.WriteWarning\(\""\[OnDeleteMessageBox\] Could not find entry to delete"
+
+Assert-SourcePattern `
+    "snapshot delete cancel clears intent" `
+    "ShelteredAPI\Saves\Paging\SlotSelectionPatchCoordinator.cs" `
+    "HandleSnapshotDeleteMessageBox\(SlotSelectionPanel panel,\s*int response\).*?if\s*\(response\s*!=\s*1\)\s*\{\s*ClearDeleteIntent\(panel\);\s*return false;\s*\}"
+
+Assert-SourcePattern `
+    "snapshot delete identity compares SnapshotId" `
+    "ShelteredAPI\Saves\Paging\SlotSelectionPatchCoordinator.cs" `
+    "intentSnapshotId\s*=\s*intent\.Snapshot\.Ref\s*!=\s*null\s*\?\s*intent\.Snapshot\.Ref\.SnapshotId.*?snapshotId\s*=\s*snapshot\.Ref\s*!=\s*null\s*\?\s*snapshot\.Ref\.SnapshotId.*?!string\.Equals\(intentSnapshotId,\s*snapshotId,\s*StringComparison\.Ordinal\)"
+
+Assert-SourcePattern `
     "retention excludes every pinned manifest from its limit" `
     "ShelteredAPI\Saves\SaveBackups\SaveBackupRepository.cs" `
     "if\s*\(!refs\[i\]\.IsPinned\)\s*unpinned\+\+.*if\s*\(snapshot\.IsPinned\)\s*continue.*File\.Delete\(snapshot\.ManifestPath\)"
