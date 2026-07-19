@@ -43,7 +43,7 @@ if (-not $SkipBuild) {
     )
     $msbuild = $msbuildCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $msbuild) { throw 'Visual Studio MSBuild was not found.' }
-    & $msbuild (Join-Path $repoRoot 'ShelteredModManager.sln') /t:Rebuild "/p:Configuration=$Configuration" /m /v:minimal
+    & $msbuild (Join-Path $repoRoot 'ShelteredModManager.sln') /t:Rebuild /restore "/p:Configuration=$Configuration" /m /v:minimal
     if ($LASTEXITCODE -ne 0) { throw "Build failed with exit code $LASTEXITCODE." }
 }
 
@@ -97,6 +97,15 @@ foreach ($file in $allDistFiles) {
     else {
         $excluded.Add($relative)
     }
+}
+# 0Harmony's canonical source is the tracked shared-runtime mod package; the
+# Manager post-build does not stage it into Dist\SMM\bin, so stage it here.
+$harmonySource = Join-Path $repoRoot 'mods\0Harmony\Assemblies\0Harmony.dll'
+$harmonyTarget = Join-Path $smmStage 'bin\0Harmony.dll'
+if (-not (Test-Path -LiteralPath $harmonyTarget)) {
+    if (-not (Test-Path -LiteralPath $harmonySource)) { throw "0Harmony.dll not found at $harmonySource" }
+    Copy-Item -LiteralPath $harmonySource -Destination $harmonyTarget
+    Write-Host "Staged 0Harmony.dll from tracked mods package."
 }
 foreach ($required in $contractRequired) {
     if (-not (Test-Path -LiteralPath (Join-Path $smmStage $required))) {
