@@ -187,11 +187,21 @@ namespace ShelteredAPI.Saves.Paging{
                         int absoluteSlot = selectedSlotIndex + 1;
 
                         MMLog.WriteDebug("[OnDeleteMessageBox] Detected vanilla save deletion for Slot " + absoluteSlot + ". Cleaning up metadata...");
-                        SaveDeleteRouter.DeleteAbsoluteSlot(absoluteSlot, "OnDeleteMessageBox.VanillaCleanup");
+                        string deleteError;
+                        if (!SaveDeleteRouter.DeleteAbsoluteSlot(
+                            absoluteSlot,
+                            "OnDeleteMessageBox.VanillaCleanup",
+                            out deleteError))
+                        {
+                            ShowDeletePreservationFailure(deleteError);
+                            return false;
+                        }
                     }
                     catch (Exception ex)
                     {
                         MMLog.WriteError("[OnDeleteMessageBox] Error cleaning up vanilla slot metadata: " + ex);
+                        ShowDeletePreservationFailure(ex.Message);
+                        return false;
                     }
                 }
 
@@ -214,7 +224,16 @@ namespace ShelteredAPI.Saves.Paging{
                 {
                     MMLog.WriteDebug("[OnDeleteMessageBox] Deleting custom slot " + entry.absoluteSlot
                         + " scenario=" + scope.StorageScenarioId + "...");
-                    SaveDeleteRouter.DeleteAbsoluteSlot(scope.StorageScenarioId, entry.absoluteSlot, "OnDeleteMessageBox.CustomDelete");
+                    string deleteError;
+                    if (!SaveDeleteRouter.DeleteAbsoluteSlot(
+                        scope.StorageScenarioId,
+                        entry.absoluteSlot,
+                        "OnDeleteMessageBox.CustomDelete",
+                        out deleteError))
+                    {
+                        ShowDeletePreservationFailure(deleteError);
+                        return false;
+                    }
                     t.Field("m_infoNeedsRefresh").SetValue(true);
                 }
                 else
@@ -229,6 +248,18 @@ namespace ShelteredAPI.Saves.Paging{
                 MMLog.WriteError("OnDeleteMessageBox Prefix patch error: " + ex);
                 return true;
             }
+        }
+
+        private static void ShowDeletePreservationFailure(string error)
+        {
+            MessageBox.Show(
+                MessageBoxButtons.Okay_Button,
+                "The save was not deleted because a recovery snapshot could not be created.\n"
+                    + (string.IsNullOrEmpty(error) ? "Unknown error" : error),
+                null,
+                null,
+                null,
+                false);
         }
 
         private static bool HandleSnapshotDeleteMessageBox(SlotSelectionPanel panel, int response)
@@ -318,12 +349,12 @@ namespace ShelteredAPI.Saves.Paging{
             }
         }
 
-        internal static void RestoreSnapshotAfterVerification(SlotSelectionPanel panel, int chosenSlotIndex, SaveBackupSnapshotInfo snapshot)
+        internal static void RestoreSnapshotAfterVerification(SlotSelectionPanel panel, SaveBackupSnapshotInfo snapshot)
         {
             if (panel == null || snapshot == null)
                 return;
 
-            Action continueRestore = delegate { RestoreAndLoadSnapshot(panel, chosenSlotIndex, snapshot); };
+            Action continueRestore = delegate { RestoreAndLoadSnapshot(panel, snapshot); };
             int futureCount = SaveBackupService.CountSnapshotsAfter(snapshot);
             if (SnapshotLoadWarningDialog.ShouldShow(futureCount))
             {
@@ -601,7 +632,7 @@ namespace ShelteredAPI.Saves.Paging{
                 if (snapshot == null)
                     return false;
 
-                Action continueLoad = delegate { ConfirmSnapshotLoad(panel, chosenSlotIndex, snapshot); };
+                Action continueLoad = delegate { ConfirmSnapshotLoad(panel, snapshot); };
                 int futureCount = SaveBackupService.CountSnapshotsAfter(snapshot);
                 if (SnapshotLoadWarningDialog.ShouldShow(futureCount))
                 {
@@ -619,7 +650,7 @@ namespace ShelteredAPI.Saves.Paging{
             }
         }
 
-        private static void ConfirmSnapshotLoad(SlotSelectionPanel panel, int chosenSlotIndex, SaveBackupSnapshotInfo snapshot)
+        private static void ConfirmSnapshotLoad(SlotSelectionPanel panel, SaveBackupSnapshotInfo snapshot)
         {
             SlotManifest manifest = snapshot != null ? snapshot.SlotManifest : null;
             SaveVerification.VerificationState state = manifest != null
@@ -630,15 +661,15 @@ namespace ShelteredAPI.Saves.Paging{
             {
                 SaveDetailsWindow.Show(snapshot.Entry, manifest, state, true, delegate
                 {
-                    RestoreAndLoadSnapshot(panel, chosenSlotIndex, snapshot);
+                    RestoreAndLoadSnapshot(panel, snapshot);
                 });
                 return;
             }
 
-            RestoreAndLoadSnapshot(panel, chosenSlotIndex, snapshot);
+            RestoreAndLoadSnapshot(panel, snapshot);
         }
 
-        private static void RestoreAndLoadSnapshot(SlotSelectionPanel panel, int chosenSlotIndex, SaveBackupSnapshotInfo snapshot)
+        private static void RestoreAndLoadSnapshot(SlotSelectionPanel panel, SaveBackupSnapshotInfo snapshot)
         {
             string error;
             if (!SaveBackupService.RestoreSnapshot(snapshot, out error))
@@ -652,11 +683,10 @@ namespace ShelteredAPI.Saves.Paging{
                 return;
             }
 
-            SaveBackupService.ArmBranchTruncation(snapshot);
-            QueueSnapshotLoad(panel, chosenSlotIndex, snapshot);
+            QueueSnapshotLoad(panel, snapshot);
         }
 
-        private static void QueueSnapshotLoad(SlotSelectionPanel panel, int chosenSlotIndex, SaveBackupSnapshotInfo snapshot)
+        private static void QueueSnapshotLoad(SlotSelectionPanel panel, SaveBackupSnapshotInfo snapshot)
         {
             SaveSnapshotBrowserSession session;
             if (!SaveSnapshotBrowserState.TryGet(panel, out session))
@@ -675,10 +705,12 @@ namespace ShelteredAPI.Saves.Paging{
             }
             else
             {
-                SaveManager.SaveType transportSaveType = session.SourceScope.GetTransportSaveType(chosenSlotIndex);
-                PlatformSaveProxy.SetNextLoad(transportSaveType, snapshot.ScenarioId, snapshot.SaveId);
+                PlatformSaveProxy.SetNextLoad(
+                    session.SourceTransportSaveType,
+                    snapshot.ScenarioId,
+                    snapshot.SaveId);
                 SaveProtectionPatches.LoadGamePatch._forceLoad = true;
-                slotToLoad = session.SourceScope.GetTransportSlotNumber(chosenSlotIndex);
+                slotToLoad = session.SourceTransportSlotNumber;
             }
 
             try
@@ -778,7 +810,18 @@ namespace ShelteredAPI.Saves.Paging{
                 },
                 delegate
                 {
-                    SaveBackupService.BackupVanillaBeforeOverwrite(comparison.SaveType);
+                    if (!SaveBackupService.BackupVanillaBeforeOverwrite(comparison.SaveType))
+                    {
+                        MessageBox.Show(
+                            MessageBoxButtons.Okay_Button,
+                            "The vanilla save could not be backed up, so it was not overwritten.",
+                            null,
+                            null,
+                            null,
+                            false);
+                        return;
+                    }
+
                     SaveEntry entry = SaveRegistryCore.ImportStandardVanillaSlotIfNeeded(comparison.SlotNumber);
                     if (entry != null)
                         QueueVerifiedVanillaMirrorLoad(panel, panelTraverse, chosenSlotIndex, entry);
