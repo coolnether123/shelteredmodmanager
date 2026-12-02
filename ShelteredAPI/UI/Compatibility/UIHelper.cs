@@ -361,7 +361,8 @@ namespace ShelteredAPI.UI.Compatibility
             _tooltipBg = bgObj.AddComponent<UITexture>();
             _tooltipBg.mainTexture = _tooltipBgTexture;
             _tooltipBg.color = new Color(0.1f, 0.08f, 0.06f, 0.95f);
-            _tooltipBg.depth = 200;
+            int tooltipDepth = NGUITools.CalculateNextDepth(_rootTransform.gameObject);
+            _tooltipBg.depth = tooltipDepth;
             _tooltipBg.pivot = UIWidget.Pivot.Center;
             
             // Label
@@ -372,7 +373,7 @@ namespace ShelteredAPI.UI.Compatibility
             _tooltipLabel.text = _tooltipText;
             _tooltipLabel.fontSize = 14;
             _tooltipLabel.color = new Color(0.8f, 0.75f, 0.65f);
-            _tooltipLabel.depth = 201;
+            _tooltipLabel.depth = tooltipDepth + 1;
             _tooltipLabel.pivot = UIWidget.Pivot.Center;
             _tooltipLabel.overflowMethod = UILabel.Overflow.ResizeFreely;
             _tooltipLabel.bitmapFont = _uiFont;
