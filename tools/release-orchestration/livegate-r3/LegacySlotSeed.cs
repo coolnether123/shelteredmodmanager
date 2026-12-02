@@ -20,7 +20,7 @@ public sealed class LegacySlotSeed : IModPlugin
     public void Start(IPluginContext context)
     {
         mode = Environment.GetEnvironmentVariable("SMM_LIVEGATE_LEGACY_MODE");
-        if (mode != "seed-a" && mode != "seed-b" && mode != "read-a" && mode != "read-b" && mode != "skip-a") return;
+        if (mode != "seed-a" && mode != "seed-b" && mode != "read-a" && mode != "read-stock-a" && mode != "read-b" && mode != "skip-a") return;
         copy = Path.GetFullPath(context.GameRoot).TrimEnd('\\');
         receipt = Path.Combine(copy, @"SMM\livegate-legacy-save.txt");
         witness = Path.Combine(copy, @"SMM\livegate-legacy-state.txt");
@@ -219,6 +219,15 @@ public sealed class LegacySlotSeed : IModPlugin
             var children = members.FindAll(member => member.isChild);
             if (children.Count < 2) return false;
             var before = children.ConvertAll(member => (int)getAge.Invoke(api, new object[] { member }));
+            if (mode == "read-a" || mode == "read-stock-a")
+            {
+                Type proxy = FindType(mode == "read-stock-a" ? "ModAPI.Util.ModSaveDataProxy" : "ShelteredAPI.Persistence.ModSaveDataProxy");
+                Type data = FindType("Lifespan.AgeDataSerializable");
+                MethodInfo load = proxy == null ? null : proxy.GetMethod("TryLoad", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+                object[] arguments = new object[] { "coolnether123.lifespan", "LifeSpan.AgeData", null };
+                bool found = load != null && data != null && (bool)load.MakeGenericMethod(data).Invoke(null, arguments);
+                File.WriteAllText(Path.Combine(copy, @"SMM\livegate-embedded-age.json"), found ? JsonUtility.ToJson(arguments[2]) : "null");
+            }
             if (before.Exists(age => age <= 0)) return false;
             if (mode == "seed-a")
             {

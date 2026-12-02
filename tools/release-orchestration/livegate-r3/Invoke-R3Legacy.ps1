@@ -110,6 +110,15 @@ if ($mode -eq 'b') {
     Write-Result 'rc6-pregnancy-seed-proof' @{count=$pregnancies.Count; dataSha256=(Get-FileHash -LiteralPath $familyData).Hash; nativeSha256=$nativeHash}
     if ($pregnancies.Count -ne 1) { throw 'RC6 did not write the witnessed pregnancy to its save data. Carryover cannot be tested from this seed.' }
 }
+if ($mode -eq 'a') {
+    Invoke-Game 'read-stock-a'
+    $stockRead = Join-Path $ResultRoot 'read-stock-a'
+    Copy-Item -LiteralPath (Join-Path $smm 'livegate-embedded-age.json') -Destination (Join-Path $stockRead 'embedded-age.json')
+    $seedAges = @([IO.File]::ReadAllLines((Join-Path $seed 'legacy-state.txt')) | ForEach-Object { ($_ -split '\|')[0..2] -join '|' })
+    $stockAges = @([IO.File]::ReadAllLines((Join-Path $stockRead 'legacy-state.txt')) | ForEach-Object { ($_ -split '\|')[0..2] -join '|' })
+    Write-Result 'stock-reload-proof' @{before=$seedAges; after=$stockAges; differences=@(Compare-Object $seedAges $stockAges)}
+    Confirm-NativeHash $nativeHash
+}
 $originalOrder = Get-Content -LiteralPath $orderPath -Raw | ConvertFrom-Json
 $beforeMods = @(Read-InstalledMods)
 if ($beforeMods.Count -ne $ids.Count) { throw 'The expected legacy mods are absent.' }
@@ -192,6 +201,9 @@ Write-Result 'replacement-proof' @{before=$beforeMods; after=$afterMods; order=$
 Confirm-NativeHash $nativeHash
 $loaded = Join-Path $ResultRoot "read-$mode"
 Invoke-Game "read-$mode"
+if ($mode -eq 'a') {
+    Copy-Item -LiteralPath (Join-Path $smm 'livegate-embedded-age.json') -Destination (Join-Path $loaded 'embedded-age.json')
+}
 $beforeState = [IO.File]::ReadAllLines((Join-Path $seed 'legacy-state.txt'))
 $afterState = [IO.File]::ReadAllLines((Join-Path $loaded 'legacy-state.txt'))
 if ($mode -eq 'a') {
