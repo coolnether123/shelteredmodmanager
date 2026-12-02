@@ -27,6 +27,16 @@ public sealed class LegacySlotSeed : IModPlugin
         if (!String.Equals(copy, @"A:\Dev\Worktrees\sheltered-livecopy", StringComparison.OrdinalIgnoreCase) &&
             !String.Equals(copy, @"A:\Dev\Worktrees\sheltered-livecopy-epic", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The live gate fixture requires the disposable game root.");
+        if (mode.StartsWith("seed-"))
+        {
+            string company = copy.EndsWith("-epic", StringComparison.OrdinalIgnoreCase) ? "Team1E Digital Limited" : "Team1X";
+            if (Application.companyName != company || Application.productName != "Sheltered")
+                throw new InvalidOperationException("Unity reports an unexpected PlayerPrefs identity.");
+            // The batch player need not save display preferences. Witness the game's
+            // actual PlayerPrefs namespace through Unity, before any registry inspection.
+            PlayerPrefs.SetInt("SmmLiveGateProbe", System.Diagnostics.Process.GetCurrentProcess().Id);
+            PlayerPrefs.Save();
+        }
         Application.runInBackground = true;
         context.StartCoroutine(ReportResult(CreateVanillaSave()));
     }

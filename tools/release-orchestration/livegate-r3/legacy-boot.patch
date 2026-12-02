@@ -20,6 +20,19 @@
          if ($process.ExitCode -ne 0 -or $result -ne $expected) { throw "Native save fixture failed: $result" }
          Copy-Item -LiteralPath $witness -Destination (Join-Path $ResultRoot 'legacy-state.txt')
          $legacySaveHash = (Get-FileHash -LiteralPath $nativeSave).Hash
+@@ -170,7 +172,11 @@
+     $proof.actualRegistryMatches = $true
+     $key = Get-Item -LiteralPath $copyKey
+     $proof.copyRegistryValueNames = @($key.GetValueNames())
+-    if (-not @($proof.copyRegistryValueNames | Where-Object { $_ -match '^(Screenmanager|unity)' }).Count) {
++    if ($LegacyMode -in 'seed-a','seed-b' -and $graceful) {
++        $marker = @($proof.copyRegistryValueNames | Where-Object { $_ -match '^SmmLiveGateProbe(_h[0-9]+)?$' })
++        if ($marker.Count -ne 1 -or $key.GetValue($marker[0]) -ne $process.Id) { throw 'Isolation proof failed: the game did not write its PID to the copied PlayerPrefs key.' }
++        $proof.copyPlayerPrefsWitnessPid = $process.Id
++    } elseif (-not @($proof.copyRegistryValueNames | Where-Object { $_ -match '^(Screenmanager|unity|SmmLiveGateProbe)' }).Count) {
+         throw 'Isolation proof failed: copy key has no Unity PlayerPrefs values.'
+     }
+ } catch {
 --- a/epic/Invoke-LiveGateBoot.ps1
 +++ b/epic/Invoke-LiveGateBoot.ps1
 @@ -68,7 +68,9 @@
@@ -42,3 +55,16 @@
          if ($process.ExitCode -ne 0 -or $result -ne $expected) { throw "Native save fixture failed: $result" }
          Copy-Item -LiteralPath $witness -Destination (Join-Path $ResultRoot 'legacy-state.txt')
          $legacySaveHash = (Get-FileHash -LiteralPath $nativeSave).Hash
+@@ -167,7 +169,11 @@
+     $proof.actualRegistryMatches = $true
+     $key = Get-Item -LiteralPath $copyKey
+     $proof.copyRegistryValueNames = @($key.GetValueNames())
+-    if (-not @($proof.copyRegistryValueNames | Where-Object { $_ -match '^(Screenmanager|unity)' }).Count) {
++    if ($LegacyMode -in 'seed-a','seed-b' -and $graceful) {
++        $marker = @($proof.copyRegistryValueNames | Where-Object { $_ -match '^SmmLiveGateProbe(_h[0-9]+)?$' })
++        if ($marker.Count -ne 1 -or $key.GetValue($marker[0]) -ne $process.Id) { throw 'Isolation proof failed: the game did not write its PID to the copied PlayerPrefs key.' }
++        $proof.copyPlayerPrefsWitnessPid = $process.Id
++    } elseif (-not @($proof.copyRegistryValueNames | Where-Object { $_ -match '^(Screenmanager|unity|SmmLiveGateProbe)' }).Count) {
+         throw 'Isolation proof failed: copy key has no Unity PlayerPrefs values.'
+     }
+ } catch {

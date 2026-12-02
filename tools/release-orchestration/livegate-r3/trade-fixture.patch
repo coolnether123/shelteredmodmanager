@@ -1,11 +1,19 @@
 --- a/ShelteredAgentInterface/Core/InteractionReleaseFixture.cs
 +++ b/ShelteredAgentInterface/Core/InteractionReleaseFixture.cs
-@@ -151,6 +151,12 @@
+@@ -151,6 +151,20 @@
              bool encounterStarted = false;
              string partySource = null;
              TradingPanel tradingPanel = panels.TradingPanel;
 +            string evidenceDirectory = Environment.GetEnvironmentVariable("SMM_LIVEGATE_TRADE_EVIDENCE");
-+            if (Directory.Exists(evidenceDirectory))
++            bool captureTrade = Directory.Exists(evidenceDirectory);
++            if (captureTrade)
++            {
++                float settledAt = Time.realtimeSinceStartup + 15f;
++                while (Time.realtimeSinceStartup < settledAt) yield return null;
++            }
++            float initialTimeScale = Time.timeScale;
++            BasePanel initialTopPanel = UIPanelManager.instance == null ? null : UIPanelManager.instance.GetTopPanel();
++            if (captureTrade)
 +            {
 +                IEnumerator screenshots = CaptureShelterTrading(tradingPanel, evidenceDirectory);
 +                while (screenshots.MoveNext()) yield return screenshots.Current;
@@ -13,7 +21,16 @@
              string ownedText = null;
              string refreshedText = null;
              bool labelVisible = false;
-@@ -248,9 +254,9 @@
+@@ -160,8 +174,6 @@
+             string selectionSide = null;
+             int selectionSlot = -1;
+             string failure = null;
+-            float initialTimeScale = Time.timeScale;
+-            BasePanel initialTopPanel = UIPanelManager.instance == null ? null : UIPanelManager.instance.GetTopPanel();
+             bool dismissedReturnSummary = false;
+             bool encounterEnded = false;
+             bool partyRemoved = false;
+@@ -248,9 +260,9 @@
                  UILabel ownedLabel = helper == null ? null : Read(helper, "_ownedLabel") as UILabel;
                  labelVisible = ownedLabel != null && ownedLabel.gameObject.activeInHierarchy;
                  ownedText = ownedLabel == null ? null : ownedLabel.text;
@@ -26,7 +43,7 @@
                      yield break;
                  }
 
-@@ -499,6 +505,112 @@
+@@ -499,6 +511,119 @@
              return null;
          }
 
@@ -47,8 +64,6 @@
 +
 +        private static IEnumerator CaptureShelterTrading(TradingPanel panel, string directory)
 +        {
-+            float readyAt = Time.realtimeSinceStartup + 15f;
-+            while (Time.realtimeSinceStartup < readyAt) yield return null;
 +            NpcVisitManager manager = UnityEngine.Object.FindObjectOfType(typeof(NpcVisitManager)) as NpcVisitManager;
 +            MethodInfo spawn = FindMethod(manager, "SpawnNpcs", 4, typeof(NpcVisitor.NpcType));
 +            object[] spawnArgs = { NpcVisitor.NpcType.Trader, null, 1, null };
@@ -59,9 +74,10 @@
 +            NpcVisitor visitor = visitors[0];
 +            MethodInfo respond = FindMethod(visitor, "OnDialogueCallback", 1, typeof(NpcDialoguePanel.IntercomResult));
 +            respond.Invoke(visitor, new object[] { Enum.Parse(typeof(NpcDialoguePanel.IntercomResult), "Trade") });
++            bool settled = false;
 +            try
 +            {
-+                readyAt = Time.realtimeSinceStartup + 1f;
++                float readyAt = Time.realtimeSinceStartup + 1f;
 +                while (Time.realtimeSinceStartup < readyAt) yield return null;
 +                ItemGrid grid = panel.m_npcItems;
 +                int slot = 0;
@@ -123,11 +139,19 @@
 +                if (incoming <= 0 || outgoing != 0 || preview == null || !preview.gameObject.activeInHierarchy ||
 +                    preview.text != "After trade " + (stockBefore + incoming) || label.text != "At home " + stockBefore)
 +                    throw new InvalidOperationException("An accepted offer did not display After trade stock for " + item + ".");
-+                File.WriteAllText(System.IO.Path.Combine(directory, "trading-amount-counts.txt"),
-+                    item + ": " + label.text + ", incoming " + incoming + ", " + preview.text);
++                string counts = item + ": " + label.text + ", incoming " + incoming + ", " + preview.text;
 +                CaptureEvidenceFrame(directory, "trading-amount-after-trade.png");
++                MethodInfo confirm = FindMethod(panel, "OnConfirmTradeClosed", 1, typeof(int));
++                confirm.Invoke(panel, new object[] { 1 });
++                settled = true;
++                float closeAt = Time.realtimeSinceStartup + 8f;
++                while (panel.gameObject.activeInHierarchy && Time.realtimeSinceStartup < closeAt) yield return null;
++                int stockAfter = InventoryManager.Instance.GetNumItemsOfType(item);
++                File.WriteAllText(System.IO.Path.Combine(directory, "trading-amount-counts.txt"), counts + ", settled " + stockAfter);
++                if (stockAfter != stockBefore + incoming || panel.gameObject.activeInHierarchy)
++                    throw new InvalidOperationException("Shelter trade settlement disagreed with the displayed stock or left the trading panel open.");
 +            }
-+            finally { CloseLivePanel(panel); }
++            finally { if (!settled && panel.gameObject.activeInHierarchy) CloseLivePanel(panel); }
 +        }
 +
 +        private static bool IsAcceptedTrade(TradingPanel panel)

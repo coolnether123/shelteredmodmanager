@@ -38,7 +38,7 @@ $capture = switch ($Scenario) {
         'WARDROBE'
     }
     'trading-amount' {
-        $harness = Join-Path $PSScriptRoot 'r3-visual-trade\night-verified'
+        $harness = Join-Path $PSScriptRoot 'r3-visual-trade\settled-trade'
         if ((Split-Path -Leaf $ResultRoot) -like 'relaunch-screen-*') {
             'TRADE'
         }
