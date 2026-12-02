@@ -116,7 +116,31 @@ public static class ModPersistenceContracts
         SaveSystemImpl.ResetForNewGame();
         host.CompleteLoad();
         Check(a.Value == 11 && b.Value == 22, "New Game clears the prepared-load key for the same save context");
+
+        var guarded = new GuardedData();
+        SaveSystemImpl.GetForMod("guarded.mod").RegisterModData("age", guarded);
+        string guardedFile = Path.Combine(root, "mods/guarded.mod/data.json");
+        host.Save();
+        Check(!File.Exists(guardedFile), "deferred snapshot creates no file");
+        guarded.Age = 832;
+        host.Save();
+        string populated = File.ReadAllText(guardedFile);
+        Check(populated.Contains("832"), "ready snapshot writes the age");
+        guarded.Age = 0;
+        host.Save();
+        Check(File.ReadAllText(guardedFile) == populated, "deferred snapshot preserves the populated file");
+        SaveSystemImpl.PrecalculateShutdownData();
+        PluginRunner.IsQuitting = true;
+        host.Save();
+        PluginRunner.IsQuitting = false;
+        Check(File.ReadAllText(guardedFile) == populated, "shutdown cannot replace the populated file with a deferred snapshot");
         Console.WriteLine("Persistence contracts: " + _checks + " passed, 0 failed.");
+    }
+
+    private sealed class GuardedData : IModPersistenceWriteGuard
+    {
+        public int Age;
+        public bool CanWrite { get { return Age > 0; } }
     }
     private sealed class Data : IModPersistenceLifecycle, IModPersistenceLogic
     {

@@ -3,6 +3,16 @@ using ModAPI.Core;
 namespace ModAPI.Persistence
 {
     /// <summary>
+    /// Optionally defer the mod's snapshot while its registered data is incomplete.
+    /// A deferred write leaves the previous snapshot intact.
+    /// </summary>
+    public interface IModPersistenceWriteGuard
+    {
+        /// <summary>True when the registered state is ready for a snapshot.</summary>
+        bool CanWrite { get; }
+    }
+
+    /// <summary>
     /// Optional lifecycle hook for mod objects that mirror save data into runtime managers.
     /// Use this when JSON registration cannot represent the required load and save behavior.
     /// </summary>
