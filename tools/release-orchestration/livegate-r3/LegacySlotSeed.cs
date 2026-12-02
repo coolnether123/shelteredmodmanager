@@ -217,7 +217,16 @@ public sealed class LegacySlotSeed : IModPlugin
         object[] arguments = new object[] { "coolnether123.lifespan", "LifeSpan.AgeData", null };
         if (load == null || data == null) throw new InvalidOperationException("The packaged age persistence API or data type is missing.");
         bool found = (bool)load.MakeGenericMethod(data).Invoke(null, arguments);
-        File.WriteAllText(Path.Combine(copy, filename), found ? JsonUtility.ToJson(arguments[2]) : "null");
+        FieldInfo cache = proxy.GetField("DataByMod", BindingFlags.Static | BindingFlags.NonPublic);
+        if (cache == null) throw new InvalidOperationException("Could not inspect the packaged age payload.");
+        IDictionary all = (IDictionary)cache.GetValue(null);
+        IDictionary mod = all["coolnether123.lifespan"] as IDictionary;
+        string raw = mod == null ? null : mod["LifeSpan.AgeData"] as string;
+        string path = Path.Combine(copy, filename);
+        File.WriteAllText(path, raw ?? "null");
+        IList ages = !found || arguments[2] == null ? null : data.GetField("ages").GetValue(arguments[2]) as IList;
+        File.WriteAllText(path + ".txt", "keyPresent=" + (raw != null) + ", decoded=" + found +
+            ", decodedAgeRows=" + (ages == null ? "missing" : ages.Count.ToString()));
     }
 
     private bool WriteWitness()
@@ -232,13 +241,27 @@ public sealed class LegacySlotSeed : IModPlugin
             if (api == null) return false;
             MethodInfo getAge = api.GetType().GetMethod("GetCharacterAgeWeeks", new Type[] { typeof(FamilyMember) });
             var children = members.FindAll(member => member.isChild);
+            if (mode.StartsWith("read-"))
+            {
+                // A child can become an adult during the original save. Follow the seeded IDs across reload.
+                string ids = Environment.GetEnvironmentVariable("SMM_LIVEGATE_AGE_MEMBER_IDS");
+                if (string.IsNullOrEmpty(ids)) throw new InvalidOperationException("The seeded family member IDs are missing.");
+                children.Clear();
+                foreach (string value in ids.Split(','))
+                {
+                    int id = int.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+                    FamilyMember saved = members.Find(member => member.GetId() == id);
+                    if (saved == null) throw new InvalidOperationException("Seeded family member " + id + " is missing on reload.");
+                    children.Add(saved);
+                }
+            }
             if (children.Count < 2) return false;
             var before = children.ConvertAll(member => (int)getAge.Invoke(api, new object[] { member }));
             if (mode == "read-a" || mode == "read-stock-a")
             {
                 RecordEmbeddedAges(mode == "read-stock-a", @"SMM\livegate-embedded-age.json");
             }
-            if (before.Exists(age => age <= 0)) return false;
+            if (mode == "seed-a" && before.Exists(age => age <= 0)) return false;
             if (mode == "seed-a")
             {
                 FieldInfo newWeek = typeof(GameTime).GetField("newWeek", BindingFlags.NonPublic | BindingFlags.Static);

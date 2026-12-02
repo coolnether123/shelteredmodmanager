@@ -74,6 +74,13 @@ function Invoke-ManagerUi([string]$Label, [string[]]$Packages) {
 
 function Invoke-Game([string]$Phase) {
     $proofDir = Join-Path $ResultRoot $Phase
+    if ($Phase -in 'read-stock-a','read-a') {
+        $members = @([IO.File]::ReadAllLines((Join-Path $ResultRoot 'seed-a/legacy-state.txt')) | ForEach-Object {
+            if ($_ -match '^age\|([0-9]+)\|') { $Matches[1] }
+        })
+        if ($members.Count -lt 2) { throw 'The native seed did not identify two children.' }
+        $env:SMM_LIVEGATE_AGE_MEMBER_IDS = $members -join ','
+    }
     try { & $launch -ResultRoot $proofDir -LegacySeed -LegacyMode $Phase }
     catch {
         if ($Phase -notin 'seed-a','seed-b' -or $_.Exception.Message -ne 'Legacy copy did not complete the native save within the fixture deadline.' -or (Test-Path -LiteralPath $native)) { throw }
@@ -111,12 +118,13 @@ if ($mode -eq 'b') {
     if ($pregnancies.Count -ne 1) { throw 'RC6 did not write the witnessed pregnancy to its save data. Carryover cannot be tested from this seed.' }
 }
 if ($mode -eq 'a') {
-    foreach ($file in 'livegate-first-native.dat','livegate-age-pass-1.json','livegate-age-pass-2.json') {
+    foreach ($file in 'livegate-first-native.dat','livegate-age-pass-1.json','livegate-age-pass-2.json','livegate-age-pass-1.json.txt','livegate-age-pass-2.json.txt') {
         Copy-Item -LiteralPath (Join-Path $smm $file) -Destination (Join-Path $seed $file)
     }
     Invoke-Game 'read-stock-a'
     $stockRead = Join-Path $ResultRoot 'read-stock-a'
     Copy-Item -LiteralPath (Join-Path $smm 'livegate-embedded-age.json') -Destination (Join-Path $stockRead 'embedded-age.json')
+    Copy-Item -LiteralPath (Join-Path $smm 'livegate-embedded-age.json.txt') -Destination (Join-Path $stockRead 'embedded-age.json.txt')
     $seedAges = @([IO.File]::ReadAllLines((Join-Path $seed 'legacy-state.txt')) | ForEach-Object { ($_ -split '\|')[0..2] -join '|' })
     $stockAges = @([IO.File]::ReadAllLines((Join-Path $stockRead 'legacy-state.txt')) | ForEach-Object { ($_ -split '\|')[0..2] -join '|' })
     Write-Result 'stock-reload-proof' @{before=$seedAges; after=$stockAges; differences=@(Compare-Object $seedAges $stockAges)}
@@ -206,6 +214,7 @@ $loaded = Join-Path $ResultRoot "read-$mode"
 Invoke-Game "read-$mode"
 if ($mode -eq 'a') {
     Copy-Item -LiteralPath (Join-Path $smm 'livegate-embedded-age.json') -Destination (Join-Path $loaded 'embedded-age.json')
+    Copy-Item -LiteralPath (Join-Path $smm 'livegate-embedded-age.json.txt') -Destination (Join-Path $loaded 'embedded-age.json.txt')
 }
 $beforeState = [IO.File]::ReadAllLines((Join-Path $seed 'legacy-state.txt'))
 $afterState = [IO.File]::ReadAllLines((Join-Path $loaded 'legacy-state.txt'))
