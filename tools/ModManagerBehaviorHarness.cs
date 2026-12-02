@@ -612,6 +612,13 @@ internal static class ModManagerBehaviorHarness
         // The loop is broken at its earliest mod (b), so b stays near its place.
         Same(new List<string> { "x", "b", "a", "c" }, fixedOrder, "loop break point");
 
+        List<ModItem> downstreamFirst = new List<ModItem> { Mod("addon", "a"), Mod("b", "a"), Mod("a", "b") };
+        Same(new List<string> { "b", "a", "addon" }, LoadOrderService.FixOrder(downstreamFirst),
+            "a dependent outside the loop must still load after its provider");
+        downstreamFirst[0].DependsOn = new string[] { "b" };
+        Same(new List<string> { "b", "a", "addon" }, LoadOrderService.FixOrder(downstreamFirst),
+            "finish the provider's dependency cycle before loading its add-on");
+
         List<ModItem> triangle = new List<ModItem> { Mod("p", "r"), Mod("q", "p"), Mod("r", "q") };
         List<string> t = LoadOrderService.FixOrder(triangle);
         Check(t.Count == 3, "triangle lost mods");

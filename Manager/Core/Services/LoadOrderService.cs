@@ -446,21 +446,28 @@ namespace Manager.Core.Services
             foreach (string id in ids)
                 if (waiting[id] == 0)
                     ready.Add(id);
+            HashSet<string> cycle = null;
             while (result.Count < ids.Count)
             {
-                if (ready.Count == 0)
-                {
-                    // Only a loop is left: treat its earliest mod as ready.
-                    string forced = null;
-                    foreach (string id in ids)
-                        if (!placed.Contains(id) && (forced == null || earliest(id, forced) < 0))
-                            forced = id;
-                    waiting[forced] = 0;
-                    ready.Add(forced);
-                }
+                if (ready.Count == 0 && cycle == null)
+                    cycle = FindSourceCycle(ids, before, placed, earliest);
+
                 ready.Sort(earliest);
-                string next = ready[0];
-                ready.RemoveAt(0);
+                int index = cycle == null ? 0 : ready.FindIndex(cycle.Contains);
+                string next;
+                if (index >= 0 && index < ready.Count)
+                {
+                    next = ready[index];
+                    ready.RemoveAt(index);
+                }
+                else
+                {
+                    // All remaining members of this cycle are waiting on each other.
+                    next = null;
+                    foreach (string id in cycle)
+                        if (next == null || earliest(id, next) < 0) next = id;
+                }
+                if (cycle != null && cycle.Remove(next) && cycle.Count == 0) cycle = null;
                 result.Add(next);
                 placed.Add(next);
                 foreach (string later in before[next])
@@ -473,6 +480,39 @@ namespace Manager.Core.Services
                 }
             }
             return result;
+        }
+
+        private static HashSet<string> FindSourceCycle(List<string> ids, Dictionary<string, List<string>> before,
+            HashSet<string> placed, Comparison<string> earliest)
+        {
+            var after = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            var candidates = ids.FindAll(delegate(string id) { return !placed.Contains(id); });
+            foreach (string id in candidates) after[id] = new List<string>();
+            foreach (string id in candidates)
+                foreach (string later in before[id])
+                    if (!placed.Contains(later)) after[later].Add(id);
+
+            candidates.Sort(earliest);
+            foreach (string id in candidates)
+            {
+                // A source cycle has no outstanding prerequisites outside itself.
+                var upstream = Reachable(id, after, placed);
+                if (upstream.IsSubsetOf(Reachable(id, before, placed)))
+                    return upstream;
+            }
+            throw new InvalidOperationException("Blocked load order has no source cycle.");
+        }
+
+        private static HashSet<string> Reachable(string id, Dictionary<string, List<string>> edges, HashSet<string> placed)
+        {
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var pending = new Stack<string>();
+            visited.Add(id);
+            pending.Push(id);
+            while (pending.Count > 0)
+                foreach (string next in edges[pending.Pop()])
+                    if (!placed.Contains(next) && visited.Add(next)) pending.Push(next);
+            return visited;
         }
 
         private static void AddOrderRule(Dictionary<string, List<string>> before, Dictionary<string, int> waiting, string first, string second)
