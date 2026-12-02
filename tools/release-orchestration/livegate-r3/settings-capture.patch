@@ -1,6 +1,19 @@
 --- a/epic/Capture-R2ModScreens.ps1
 +++ b/epic/Capture-R2ModScreens.ps1
-@@ -43,7 +43,13 @@
+@@ -6,6 +6,12 @@
+ }
+ $modsButton = Wait-For 'the injected MODS button' {
+     (Find-Objects 'Button_Mods' | Where-Object name -eq 'Button_Mods' | Select-Object -First 1).path
++}
++try {
++    $controllers = Invoke-Type 'UnityEngine.Input' 'GetJoystickNames'
++    Write-Evidence 'controller-input' @{reported=$controllers.result; inputSent=$false}
++} catch {
++    Write-Evidence 'controller-input' @{error=$_.Exception.Message; inputSent=$false}
+ }
+ Activate $modsButton
+ $manager = Wait-For 'the in-game mod list' { Find-Panel 'ModManagerPanel' }
+@@ -43,7 +49,13 @@
          $tooltipRoot = $tooltipLabel.Substring(0, $tooltipLabel.LastIndexOf('/'))
          $null = Request '/member' @{path=$path;component='TooltipHelper';name='enabled';value='false';write='true'}
          $positionUpdatesDisabled = $true
@@ -11,11 +24,11 @@
 +        $null = Request '/member' @{path=$tooltipRoot;component='Transform';name='position';value=$point;write='true'}
 +        $text = Read-Member $tooltipLabel 'UILabel' 'text'
 +        if ([string]::IsNullOrWhiteSpace($text)) { throw "Empty tooltip for $Label." }
-+        Write-Evidence "$Image-witness" @{setting=$Label; text=$text; point=$point; visible=(Read-Member $tooltipLabel 'UILabel' 'isVisible')}
++        Write-Evidence "$Image-witness" @{setting=$Label; text=$text; point=$point; sourceDepth=(Read-Member $path 'UILabel' 'depth'); tooltipDepth=(Read-Member $tooltipLabel 'UILabel' 'depth'); visible=(Read-Member $tooltipLabel 'UILabel' 'isVisible')}
          Start-Sleep -Milliseconds 400
          $null = Save-GameScreenshot $Image
      } finally {
-@@ -135,7 +141,12 @@
+@@ -135,7 +147,12 @@
              if ($advanced) {
                  Activate $advanced
                  Start-Sleep -Milliseconds 800
@@ -29,12 +42,3 @@
                      $developer = Find-SettingsControl 'BookSetting_developerMode'
                      if ($developer) {
                          Save-SettingTooltip 'Developer Mode' 'family-expansion-developer-mode-tooltip'
-@@ -156,7 +167,7 @@
-                     }
-                     $null = Save-GameScreenshot "family-expansion-advanced-page-$($page + 1)"
-                     $next = Find-SettingsControl 'NextPageButton'
--                    if (-not $next) { break }
-+                    if (-not $next -or -not (Read-Member $next 'UIButton' 'isEnabled')) { break }
-                     Activate $next
-                     Start-Sleep -Milliseconds 1100
-                 }

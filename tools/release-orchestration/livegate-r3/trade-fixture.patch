@@ -43,7 +43,7 @@
                      yield break;
                  }
 
-@@ -499,6 +511,119 @@
+@@ -499,6 +511,148 @@
              return null;
          }
 
@@ -141,6 +141,35 @@
 +                    throw new InvalidOperationException("An accepted offer did not display After trade stock for " + item + ".");
 +                string counts = item + ": " + label.text + ", incoming " + incoming + ", " + preview.text;
 +                CaptureEvidenceFrame(directory, "trading-amount-after-trade.png");
++                if (Environment.GetEnvironmentVariable("SMM_LIVEGATE_TRADE_LAYOUT_TEST") == "1")
++                {
++                    UILabel name = panel.m_itemNameLabel;
++                    UILabel description = panel.m_itemDescLabel;
++                    string originalName = name.text;
++                    MethodInfo refresh = FindMethod(helper, "UpdateOwnedDisplay", 1, typeof(bool));
++                    MethodInfo clear = helper.GetType().GetMethod("ClearOwnedDisplay", BindingFlags.Instance | BindingFlags.NonPublic);
++                    clear.Invoke(helper, null);
++                    int originalWidth = description.width;
++                    try
++                    {
++                        name.text = originalName + " / " + originalName + " / " + originalName + " / " + originalName + " / " + originalName;
++                        refresh.Invoke(helper, new object[] { true });
++                        for (int frame = 0; frame < 3; ++frame) yield return new WaitForEndOfFrame();
++                        float textRight = description.worldCorners[2].x;
++                        float stockLeft = Mathf.Min(label.worldCorners[0].x, preview.worldCorners[0].x);
++                        if (description.width >= originalWidth || textRight > stockLeft + 0.0001f)
++                            throw new InvalidOperationException("The long-name layout did not reserve a separate stock column.");
++                        CaptureEvidenceFrame(directory, "trading-amount-long-name.png");
++                    }
++                    finally
++                    {
++                        clear.Invoke(helper, null);
++                        name.text = originalName;
++                    }
++                    if (description.width != originalWidth)
++                        throw new InvalidOperationException("Clearing the trade preview did not restore the description width.");
++                    refresh.Invoke(helper, new object[] { true });
++                }
 +                MethodInfo confirm = FindMethod(panel, "OnConfirmTradeClosed", 1, typeof(int));
 +                confirm.Invoke(panel, new object[] { 1 });
 +                settled = true;

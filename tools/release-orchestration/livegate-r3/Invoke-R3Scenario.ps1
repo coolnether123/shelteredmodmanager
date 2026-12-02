@@ -39,6 +39,7 @@ $capture = switch ($Scenario) {
     }
     'trading-amount' {
         $harness = Join-Path $PSScriptRoot 'r3-visual-trade\settled-trade'
+        if ($env:SMM_LIVEGATE_TRADE_LAYOUT_TEST -eq '1') { $harness = Join-Path $PSScriptRoot 'r3-visual-trade\layout-check' }
         if ((Split-Path -Leaf $ResultRoot) -like 'relaunch-screen-*') {
             'TRADE'
         }

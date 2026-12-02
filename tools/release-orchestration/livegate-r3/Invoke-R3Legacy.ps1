@@ -192,8 +192,8 @@ Write-Result 'replacement-proof' @{before=$beforeMods; after=$afterMods; order=$
 Confirm-NativeHash $nativeHash
 $loaded = Join-Path $ResultRoot "read-$mode"
 Invoke-Game "read-$mode"
-$beforeState = @(Get-Content -LiteralPath (Join-Path $seed 'legacy-state.txt'))
-$afterState = @(Get-Content -LiteralPath (Join-Path $loaded 'legacy-state.txt'))
+$beforeState = [IO.File]::ReadAllLines((Join-Path $seed 'legacy-state.txt'))
+$afterState = [IO.File]::ReadAllLines((Join-Path $loaded 'legacy-state.txt'))
 if ($mode -eq 'a') {
     $beforeState = @($beforeState | ForEach-Object { ($_ -split '\|')[0..2] -join '|' })
     $afterState = @($afterState | ForEach-Object { ($_ -split '\|')[0..2] -join '|' })
