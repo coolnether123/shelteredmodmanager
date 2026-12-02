@@ -28,17 +28,28 @@
          Start-Sleep -Milliseconds 400
          $null = Save-GameScreenshot $Image
      } finally {
-@@ -135,7 +147,12 @@
+@@ -135,7 +147,13 @@
              if ($advanced) {
                  Activate $advanced
                  Start-Sleep -Milliseconds 800
 -                for ($page = 0; $page -lt 8; $page++) {
-+                $visited = @{}
-+                for ($page = 0; ; $page++) {
-+                    $rowsOnPage = @(Find-Objects 'BookSetting_' | Where-Object { $_.name -like 'BookSetting_*' } | ForEach-Object name)
-+                    $pageKey = ($rowsOnPage | Sort-Object) -join '|'
-+                    if ($visited.ContainsKey($pageKey)) { break }
-+                    $visited[$pageKey] = $true
++                for ($page = 1; ; $page++) {
++                    $footer = Find-SettingsControl 'PageLabel'
++                    $pageText = Read-Member $footer 'UILabel' 'text'
++                    if ($pageText -notmatch '^([0-9]+)/([0-9]+)$' -or [int]$Matches[1] -ne $page) {
++                        throw "Expected Family Expansion advanced page $page, found '$pageText'."
++                    }
++                    $lastPage = [int]$Matches[2]
                      $developer = Find-SettingsControl 'BookSetting_developerMode'
                      if ($developer) {
                          Save-SettingTooltip 'Developer Mode' 'family-expansion-developer-mode-tooltip'
+@@ -154,7 +172,8 @@
+                         }
+                         break
+                     }
+-                    $null = Save-GameScreenshot "family-expansion-advanced-page-$($page + 1)"
++                    $null = Save-GameScreenshot "family-expansion-advanced-page-$page"
++                    if ($page -eq $lastPage) { break }
+                     $next = Find-SettingsControl 'NextPageButton'
+                     if (-not $next) { break }
+                     Activate $next

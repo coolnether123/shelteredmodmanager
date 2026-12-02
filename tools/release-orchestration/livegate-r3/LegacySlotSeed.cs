@@ -186,8 +186,7 @@ public sealed class LegacySlotSeed : IModPlugin
         }
         step = "native save completion";
         string native = Path.Combine(copy, @"saves\savedata_03.dat");
-        int saves = mode == "seed-b" ? 2 : 1;
-        for (int pass = 0; pass < saves; pass++)
+        for (int pass = 0; pass < 2; pass++)
         {
             if (!SaveManager.instance.SaveToCurrentSlot(false)) throw new InvalidOperationException("SaveManager refused the save.");
             yield return null;
@@ -196,6 +195,11 @@ public sealed class LegacySlotSeed : IModPlugin
                 CheckDeadline(deadline);
                 yield return null;
             }
+            if (mode == "seed-a")
+            {
+                RecordEmbeddedAges(true, @"SMM\livegate-age-pass-" + (pass + 1) + ".json");
+                if (pass == 0) File.Copy(native, Path.Combine(copy, @"SMM\livegate-first-native.dat"), false);
+            }
             if (mode == "seed-b" && pass == 0)
             {
                 string sidecar = Path.Combine(copy, @"mods\ModAPI\Saves\Standard\Slot_3\mods\com.procreation.framework\data.json");
@@ -203,6 +207,17 @@ public sealed class LegacySlotSeed : IModPlugin
                     File.Copy(sidecar, Path.Combine(copy, @"SMM\livegate-first-family-data.json"), false);
             }
         }
+    }
+
+    private void RecordEmbeddedAges(bool stock, string filename)
+    {
+        Type proxy = FindType(stock ? "ModAPI.Util.ModSaveDataProxy" : "ShelteredAPI.Persistence.ModSaveDataProxy");
+        Type data = FindType("Lifespan.AgeDataSerializable");
+        MethodInfo load = proxy == null ? null : proxy.GetMethod("TryLoad", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+        object[] arguments = new object[] { "coolnether123.lifespan", "LifeSpan.AgeData", null };
+        if (load == null || data == null) throw new InvalidOperationException("The packaged age persistence API or data type is missing.");
+        bool found = (bool)load.MakeGenericMethod(data).Invoke(null, arguments);
+        File.WriteAllText(Path.Combine(copy, filename), found ? JsonUtility.ToJson(arguments[2]) : "null");
     }
 
     private bool WriteWitness()
@@ -221,12 +236,7 @@ public sealed class LegacySlotSeed : IModPlugin
             var before = children.ConvertAll(member => (int)getAge.Invoke(api, new object[] { member }));
             if (mode == "read-a" || mode == "read-stock-a")
             {
-                Type proxy = FindType(mode == "read-stock-a" ? "ModAPI.Util.ModSaveDataProxy" : "ShelteredAPI.Persistence.ModSaveDataProxy");
-                Type data = FindType("Lifespan.AgeDataSerializable");
-                MethodInfo load = proxy == null ? null : proxy.GetMethod("TryLoad", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-                object[] arguments = new object[] { "coolnether123.lifespan", "LifeSpan.AgeData", null };
-                bool found = load != null && data != null && (bool)load.MakeGenericMethod(data).Invoke(null, arguments);
-                File.WriteAllText(Path.Combine(copy, @"SMM\livegate-embedded-age.json"), found ? JsonUtility.ToJson(arguments[2]) : "null");
+                RecordEmbeddedAges(mode == "read-stock-a", @"SMM\livegate-embedded-age.json");
             }
             if (before.Exists(age => age <= 0)) return false;
             if (mode == "seed-a")

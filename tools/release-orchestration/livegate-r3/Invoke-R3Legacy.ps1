@@ -111,6 +111,9 @@ if ($mode -eq 'b') {
     if ($pregnancies.Count -ne 1) { throw 'RC6 did not write the witnessed pregnancy to its save data. Carryover cannot be tested from this seed.' }
 }
 if ($mode -eq 'a') {
+    foreach ($file in 'livegate-first-native.dat','livegate-age-pass-1.json','livegate-age-pass-2.json') {
+        Copy-Item -LiteralPath (Join-Path $smm $file) -Destination (Join-Path $seed $file)
+    }
     Invoke-Game 'read-stock-a'
     $stockRead = Join-Path $ResultRoot 'read-stock-a'
     Copy-Item -LiteralPath (Join-Path $smm 'livegate-embedded-age.json') -Destination (Join-Path $stockRead 'embedded-age.json')
