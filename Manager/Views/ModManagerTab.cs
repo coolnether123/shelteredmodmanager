@@ -807,16 +807,19 @@ namespace Manager.Views
             ApplyOrder(order, "Turned on " + dependency.DisplayName + ".", dependency.Id);
         }
 
-        /// <summary>Reorders active mods so every "load before/after" rule is met, moving as little as possible.</summary>
+        /// <summary>Reorders active mods, giving hard dependencies priority over hints.</summary>
         public void FixLoadOrder()
         {
             List<string> fixedOrder = LoadOrderService.FixOrder(_enabledMods);
             if (SameOrder(fixedOrder, CurrentOrder()))
             {
-                ShowAction(NoticeKind.Info, "The load order already meets every mod's rules.", null, null);
+                if (_validation != null && _validation.HasIssues)
+                    ShowAction(NoticeKind.Warning, "Some load-order rules remain unresolved. See the mod warnings for details.", null, null);
+                else
+                    ShowAction(NoticeKind.Info, "The load order already meets every mod's rules.", null, null);
                 return;
             }
-            ApplyOrder(fixedOrder, "Fixed the load order.", _modList.SelectedMod != null ? _modList.SelectedMod.Id : null);
+            ApplyOrder(fixedOrder, "Reordered the active mods.", _modList.SelectedMod != null ? _modList.SelectedMod.Id : null);
         }
 
         private static bool SameOrder(IList<string> a, IList<string> b)

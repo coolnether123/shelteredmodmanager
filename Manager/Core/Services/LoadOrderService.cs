@@ -374,8 +374,8 @@ namespace Manager.Core.Services
 
         /// <summary>
         /// Returns the active mods (given in their current load order) in an
-        /// order that meets every dependsOn / loadAfter / loadBefore rule
-        /// between them, keeping the current order wherever the rules allow.
+        /// order that gives hard dependencies priority and uses hints that do
+        /// not introduce a cycle, keeping the current order wherever possible.
         /// A mod that others need takes the earliest position of the mods that
         /// need it, so a fix moves the dependency up instead of pushing
         /// unrelated mods around. A dependency loop is broken at its earliest
@@ -398,22 +398,39 @@ namespace Manager.Core.Services
             // before[a] holds every mod that must load after a.
             Dictionary<string, List<string>> before = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, int> waiting = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var hints = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             foreach (string id in ids)
             {
                 before[id] = new List<string>();
                 waiting[id] = 0;
+                hints[id] = new List<string>();
             }
             foreach (ModItem mod in active ?? new ModItem[0])
             {
                 if (mod == null || string.IsNullOrEmpty(mod.Id))
                     continue;
                 foreach (string rule in mod.DependsOn ?? new string[0])
-                    AddOrderRule(before, waiting, RuleId(rule), mod.Id);
+                    AddOrderRule(before, RuleId(rule), mod.Id);
                 foreach (string rule in mod.LoadAfter ?? new string[0])
-                    AddOrderRule(before, waiting, RuleId(rule), mod.Id);
+                    AddOrderRule(hints, RuleId(rule), mod.Id);
                 foreach (string rule in mod.LoadBefore ?? new string[0])
-                    AddOrderRule(before, waiting, mod.Id, RuleId(rule));
+                    AddOrderRule(hints, mod.Id, RuleId(rule));
             }
+
+            var placed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var hintSources = new List<string>(ids);
+            // Resolve conflicting hints consistently across fixes and rule declaration order.
+            hintSources.Sort(StringComparer.OrdinalIgnoreCase);
+            foreach (string id in hintSources)
+            {
+                hints[id].Sort(StringComparer.OrdinalIgnoreCase);
+                foreach (string later in hints[id])
+                    if (!Reachable(later, before, placed).Contains(id))
+                        AddOrderRule(before, id, later);
+            }
+            foreach (List<string> dependents in before.Values)
+                foreach (string later in dependents)
+                    waiting[later]++;
 
             // A mod inherits the earliest position of anything that must load after it.
             Dictionary<string, int> rank = new Dictionary<string, int>(position, StringComparer.OrdinalIgnoreCase);
@@ -441,7 +458,6 @@ namespace Manager.Core.Services
                 return byRank != 0 ? byRank : position[a].CompareTo(position[b]);
             };
             List<string> result = new List<string>(ids.Count);
-            HashSet<string> placed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             List<string> ready = new List<string>();
             foreach (string id in ids)
                 if (waiting[id] == 0)
@@ -515,7 +531,7 @@ namespace Manager.Core.Services
             return visited;
         }
 
-        private static void AddOrderRule(Dictionary<string, List<string>> before, Dictionary<string, int> waiting, string first, string second)
+        private static void AddOrderRule(Dictionary<string, List<string>> before, string first, string second)
         {
             if (string.IsNullOrEmpty(first) || string.IsNullOrEmpty(second) ||
                 string.Equals(first, second, StringComparison.OrdinalIgnoreCase) ||
@@ -525,7 +541,6 @@ namespace Manager.Core.Services
                 if (string.Equals(existing, second, StringComparison.OrdinalIgnoreCase))
                     return;
             before[first].Add(second);
-            waiting[second]++;
         }
 
         /// <summary>The mod ID at the start of a rule such as "coolnether123.lifespan >= 1.2".</summary>
