@@ -188,7 +188,7 @@ public sealed class ManagerTimingDesktop
             return false;
         }
         if (failure == null) return true;
-        samples.Add(new Sample { Action = "UI Automation", Observation = failure.Message });
+        samples.Add(new Sample { Action = "UI Automation", Observation = failure.ToString() });
         return false;
     }
 
@@ -231,52 +231,93 @@ public sealed class ManagerTimingDesktop
     private static void MeasureTabs(IntPtr window, Process process, int observationMs, Action<Sample> record)
     {
         var root = AutomationElement.FromHandle(window);
-        MeasureButtons(root, window, process, "Initial view", observationMs, record);
+        InventoryButtons(root, "Initial view", record);
         var tabs = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem));
-        var actions = new List<AutomationElement>();
-        AutomationElement initial = null;
+        var actions = new List<string>();
+        string initial = null;
         foreach (AutomationElement tab in tabs)
         {
+            string name = tab.Current.Name;
+            if (string.IsNullOrWhiteSpace(name)) continue;
             object selection;
             if (!tab.TryGetCurrentPattern(SelectionItemPattern.Pattern, out selection))
             {
-                record(new Sample { Action = "Tab / " + tab.Current.Name, Observation = "SelectionItemPattern unavailable" });
+                record(new Sample { Action = "Tab / " + name, Observation = "SelectionItemPattern unavailable" });
                 continue;
             }
-            if (((SelectionItemPattern)selection).Current.IsSelected) initial = tab;
-            else actions.Add(tab);
+            try
+            {
+                if (((SelectionItemPattern)selection).Current.IsSelected) initial = name;
+                else actions.Add(name);
+            }
+            catch (InvalidOperationException error)
+            {
+                record(new Sample { Action = "Tab / " + name, Observation = "Read initial selection: " + error.Message });
+                actions.Add(name);
+            }
         }
 
         if (initial != null && actions.Count > 0) actions.Add(initial);
         if (actions.Count == 0)
             record(new Sample { Action = "Tabs", Observation = "No selectable UI Automation tab items" });
 
-        foreach (var tab in actions)
+        var settledTabs = new List<string>();
+        foreach (string name in actions)
         {
-            var selection = (SelectionItemPattern)tab.GetCurrentPattern(SelectionItemPattern.Pattern);
-            string label = "Tab / " + tab.Current.Name;
-            var clock = Stopwatch.StartNew();
-            bool selected = false;
-            selection.Select();
-            while (clock.ElapsedMilliseconds < observationMs && !process.HasExited)
+            string label = "Tab / " + name;
+            string stage = "Resolve selection pattern";
+            try
             {
-                if (selection.Current.IsSelected && Responsive(window))
+                var selection = FindTab(root, name);
+                if (selection.Current.IsSelected) continue;
+                stage = "Select";
+                var clock = Stopwatch.StartNew();
+                selection.Select();
+                stage = "Observe selection";
+                bool selected = false;
+                while (clock.ElapsedMilliseconds < observationMs && !process.HasExited)
                 {
-                    selected = true;
-                    record(new Sample { Action = label, Milliseconds = clock.Elapsed.TotalMilliseconds,
-                        Observation = "Selection observed and main window responsive" });
-                    MeasureButtons(root, window, process, label, observationMs, record);
-                    break;
+                    if (selection.Current.IsSelected && Responsive(window))
+                    {
+                        selected = true;
+                        record(new Sample { Action = label, Milliseconds = clock.Elapsed.TotalMilliseconds,
+                            Observation = "Selection observed and main window responsive" });
+                        settledTabs.Add(name);
+                        InventoryButtons(root, label, record);
+                        break;
+                    }
+                    Thread.Sleep(5);
                 }
-                Thread.Sleep(5);
+                if (!selected)
+                    record(new Sample { Action = label, Observation = "Selection readiness was not observed" });
             }
-            if (!selected)
-                record(new Sample { Action = label, Observation = "Selection readiness was not observed" });
+            catch (InvalidOperationException error)
+            {
+                record(new Sample { Action = label, Observation = stage + ": " + error.Message });
+            }
+        }
+
+        if (settledTabs.Count == 0)
+            MeasureButtons(root, window, process, "Initial view", observationMs, record);
+        foreach (string name in settledTabs)
+        {
+            var selection = FindTab(root, name);
+            if (!selection.Current.IsSelected) selection.Select();
+            if (selection.Current.IsSelected && Responsive(window))
+                MeasureButtons(root, window, process, "Tab / " + name, observationMs, record);
         }
     }
 
-    private static void MeasureButtons(AutomationElement root, IntPtr window, Process process, string label,
-        int observationMs, Action<Sample> record)
+    private static SelectionItemPattern FindTab(AutomationElement root, string name)
+    {
+        var tab = root.FindFirst(TreeScope.Descendants, new AndCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem),
+            new PropertyCondition(AutomationElement.NameProperty, name)));
+        if (tab == null) throw new InvalidOperationException("Tab no longer exposed by the provider.");
+        return (SelectionItemPattern)tab.GetCurrentPattern(SelectionItemPattern.Pattern);
+    }
+
+    private static void InventoryButtons(AutomationElement root, string label, Action<Sample> record)
     {
         var buttonType = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button);
         foreach (AutomationElement button in root.FindAll(TreeScope.Descendants, buttonType))
@@ -287,7 +328,12 @@ public sealed class ManagerTimingDesktop
             record(new Sample { Action = label + " / " + name,
                 Observation = button.Current.IsEnabled ? "Visible in fixture" : "Disabled in fixture" });
         }
+    }
 
+    private static void MeasureButtons(AutomationElement root, IntPtr window, Process process, string label,
+        int observationMs, Action<Sample> record)
+    {
+        var buttonType = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button);
         foreach (string name in FixtureActions)
         {
             var condition = new AndCondition(buttonType, new PropertyCondition(AutomationElement.NameProperty, name),
