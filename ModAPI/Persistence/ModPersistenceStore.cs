@@ -22,6 +22,10 @@ namespace ModAPI.Persistence
             {
                 try
                 {
+                    IModPersistenceWriteGuard guard = kv.Value as IModPersistenceWriteGuard;
+                    if (guard != null && !guard.CanWrite)
+                        return null;
+
                     containerObj.entries.Add(new ModDataEntry
                     {
                         key = kv.Key,

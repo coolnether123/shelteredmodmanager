@@ -169,6 +169,9 @@ namespace ModAPI.Persistence
                     }
                 }
 
+                if (jsonToWrite == null)
+                    return;
+
                 MMLog.WriteDebug("[SaveSystem] Writing " + jsonToWrite.Length + " bytes to " + modFilePath);
                 _store.Write(rootPath, jsonToWrite);
                 ReportSuccessfulSaveDiagnostics(callbackFailures, preparedKeys, usedShutdownBuffer);

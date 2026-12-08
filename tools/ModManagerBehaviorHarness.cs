@@ -67,6 +67,7 @@ internal static class ModManagerBehaviorHarness
             Run("fix order is idempotent", FixOrderIdempotent);
             Run("fix order ignores the order rules are written in", FixOrderRuleOrderIndependent);
             Run("fix order breaks dependency loops without dropping mods", FixOrderLoops);
+            Run("fix order prefers hard dependencies over conflicting hints", FixOrderHardDependenciesWin);
             Run("fix order ignores self, duplicate, missing and malformed rules", FixOrderOddRules);
             Run("fix order reads version constraints and any casing", FixOrderConstraintsAndCase);
             Run("fix order handles empty, null and duplicate input", FixOrderDegenerateInput);
@@ -612,10 +613,36 @@ internal static class ModManagerBehaviorHarness
         // The loop is broken at its earliest mod (b), so b stays near its place.
         Same(new List<string> { "x", "b", "a", "c" }, fixedOrder, "loop break point");
 
+        List<ModItem> downstreamFirst = new List<ModItem> { Mod("addon", "a"), Mod("b", "a"), Mod("a", "b") };
+        Same(new List<string> { "b", "a", "addon" }, LoadOrderService.FixOrder(downstreamFirst),
+            "a dependent outside the loop must still load after its provider");
+        downstreamFirst[0].DependsOn = new string[] { "b" };
+        Same(new List<string> { "b", "a", "addon" }, LoadOrderService.FixOrder(downstreamFirst),
+            "finish the provider's dependency cycle before loading its add-on");
+
         List<ModItem> triangle = new List<ModItem> { Mod("p", "r"), Mod("q", "p"), Mod("r", "q") };
         List<string> t = LoadOrderService.FixOrder(triangle);
         Check(t.Count == 3, "triangle lost mods");
         Same(t, LoadOrderService.FixOrder(triangle), "triangle repeat");
+    }
+
+    private static void FixOrderHardDependenciesWin()
+    {
+        ModItem addon = Mod("addon", "core");
+        ModItem core = ModRules("core", null, new string[] { "addon" }, null);
+        var expected = new List<string> { "core", "addon" };
+        Same(expected, LoadOrderService.FixOrder(new List<ModItem> { addon, core }), "addon first");
+        Same(expected, LoadOrderService.FixOrder(new List<ModItem> { core, addon }), "core first");
+        Same(new List<string> { "core", "addon", "extension" },
+            LoadOrderService.FixOrder(new List<ModItem> { Mod("extension", "addon"), addon, core }),
+            "dependent first");
+
+        // A soft edge leading out of a hard cycle must not pull a dependent into it.
+        ModItem other = ModRules("other", new string[] { "core" }, new string[] { "extension" }, null);
+        core.DependsOn = new string[] { "other" };
+        Same(new List<string> { "other", "core", "addon", "extension" },
+            LoadOrderService.FixOrder(new List<ModItem> { Mod("extension", "addon"), addon, other, core }),
+            "mixed cycle with a downstream dependent");
     }
 
     private static void FixOrderOddRules()
@@ -2719,6 +2746,15 @@ internal static class ModManagerBehaviorHarness
         Same(new List<string> { "com.harmony.0harmony", "test.core", "test.addon", "not.installed" }, f.ReadOrder(), "fixed order");
         Call(f.Tab, "Undo");
         Same(new List<string> { "test.addon", "com.harmony.0harmony", "test.core", "not.installed" }, f.ReadOrder(), "undo the fix");
+
+        string coreAbout = Path.Combine(f.ModsPath, @"Core\About\About.json");
+        File.WriteAllText(coreAbout, "{\"id\":\"test.core\",\"name\":\"Core\",\"version\":\"1.0\",\"loadAfter\":[\"test.addon\"]}");
+        f.Tab.RefreshMods();
+        Call(f.Tab, "FixLoadOrder");
+        Same(new List<string> { "test.core", "test.addon", "com.harmony.0harmony", "not.installed" }, f.ReadOrder(), "hard rule wins");
+        Call(f.Tab, "FixLoadOrder");
+        var banner = (NoticeBanner)Field(f.Tab, "_actionBanner");
+        Check(banner.Kind == NoticeKind.Warning && banner.Message.IndexOf("unresolved") >= 0, "unresolved hint banner: " + f.Banner);
     }
 
     private static void TabListGestures()

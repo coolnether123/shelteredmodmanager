@@ -374,8 +374,8 @@ namespace Manager.Core.Services
 
         /// <summary>
         /// Returns the active mods (given in their current load order) in an
-        /// order that meets every dependsOn / loadAfter / loadBefore rule
-        /// between them, keeping the current order wherever the rules allow.
+        /// order that gives hard dependencies priority and uses hints that do
+        /// not introduce a cycle, keeping the current order wherever possible.
         /// A mod that others need takes the earliest position of the mods that
         /// need it, so a fix moves the dependency up instead of pushing
         /// unrelated mods around. A dependency loop is broken at its earliest
@@ -398,22 +398,39 @@ namespace Manager.Core.Services
             // before[a] holds every mod that must load after a.
             Dictionary<string, List<string>> before = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, int> waiting = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var hints = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             foreach (string id in ids)
             {
                 before[id] = new List<string>();
                 waiting[id] = 0;
+                hints[id] = new List<string>();
             }
             foreach (ModItem mod in active ?? new ModItem[0])
             {
                 if (mod == null || string.IsNullOrEmpty(mod.Id))
                     continue;
                 foreach (string rule in mod.DependsOn ?? new string[0])
-                    AddOrderRule(before, waiting, RuleId(rule), mod.Id);
+                    AddOrderRule(before, RuleId(rule), mod.Id);
                 foreach (string rule in mod.LoadAfter ?? new string[0])
-                    AddOrderRule(before, waiting, RuleId(rule), mod.Id);
+                    AddOrderRule(hints, RuleId(rule), mod.Id);
                 foreach (string rule in mod.LoadBefore ?? new string[0])
-                    AddOrderRule(before, waiting, mod.Id, RuleId(rule));
+                    AddOrderRule(hints, mod.Id, RuleId(rule));
             }
+
+            var placed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var hintSources = new List<string>(ids);
+            // Resolve conflicting hints consistently across fixes and rule declaration order.
+            hintSources.Sort(StringComparer.OrdinalIgnoreCase);
+            foreach (string id in hintSources)
+            {
+                hints[id].Sort(StringComparer.OrdinalIgnoreCase);
+                foreach (string later in hints[id])
+                    if (!Reachable(later, before, placed).Contains(id))
+                        AddOrderRule(before, id, later);
+            }
+            foreach (List<string> dependents in before.Values)
+                foreach (string later in dependents)
+                    waiting[later]++;
 
             // A mod inherits the earliest position of anything that must load after it.
             Dictionary<string, int> rank = new Dictionary<string, int>(position, StringComparer.OrdinalIgnoreCase);
@@ -441,26 +458,32 @@ namespace Manager.Core.Services
                 return byRank != 0 ? byRank : position[a].CompareTo(position[b]);
             };
             List<string> result = new List<string>(ids.Count);
-            HashSet<string> placed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             List<string> ready = new List<string>();
             foreach (string id in ids)
                 if (waiting[id] == 0)
                     ready.Add(id);
+            HashSet<string> cycle = null;
             while (result.Count < ids.Count)
             {
-                if (ready.Count == 0)
-                {
-                    // Only a loop is left: treat its earliest mod as ready.
-                    string forced = null;
-                    foreach (string id in ids)
-                        if (!placed.Contains(id) && (forced == null || earliest(id, forced) < 0))
-                            forced = id;
-                    waiting[forced] = 0;
-                    ready.Add(forced);
-                }
+                if (ready.Count == 0 && cycle == null)
+                    cycle = FindSourceCycle(ids, before, placed, earliest);
+
                 ready.Sort(earliest);
-                string next = ready[0];
-                ready.RemoveAt(0);
+                int index = cycle == null ? 0 : ready.FindIndex(cycle.Contains);
+                string next;
+                if (index >= 0 && index < ready.Count)
+                {
+                    next = ready[index];
+                    ready.RemoveAt(index);
+                }
+                else
+                {
+                    // All remaining members of this cycle are waiting on each other.
+                    next = null;
+                    foreach (string id in cycle)
+                        if (next == null || earliest(id, next) < 0) next = id;
+                }
+                if (cycle != null && cycle.Remove(next) && cycle.Count == 0) cycle = null;
                 result.Add(next);
                 placed.Add(next);
                 foreach (string later in before[next])
@@ -475,7 +498,40 @@ namespace Manager.Core.Services
             return result;
         }
 
-        private static void AddOrderRule(Dictionary<string, List<string>> before, Dictionary<string, int> waiting, string first, string second)
+        private static HashSet<string> FindSourceCycle(List<string> ids, Dictionary<string, List<string>> before,
+            HashSet<string> placed, Comparison<string> earliest)
+        {
+            var after = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            var candidates = ids.FindAll(delegate(string id) { return !placed.Contains(id); });
+            foreach (string id in candidates) after[id] = new List<string>();
+            foreach (string id in candidates)
+                foreach (string later in before[id])
+                    if (!placed.Contains(later)) after[later].Add(id);
+
+            candidates.Sort(earliest);
+            foreach (string id in candidates)
+            {
+                // A source cycle has no outstanding prerequisites outside itself.
+                var upstream = Reachable(id, after, placed);
+                if (upstream.IsSubsetOf(Reachable(id, before, placed)))
+                    return upstream;
+            }
+            throw new InvalidOperationException("Blocked load order has no source cycle.");
+        }
+
+        private static HashSet<string> Reachable(string id, Dictionary<string, List<string>> edges, HashSet<string> placed)
+        {
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var pending = new Stack<string>();
+            visited.Add(id);
+            pending.Push(id);
+            while (pending.Count > 0)
+                foreach (string next in edges[pending.Pop()])
+                    if (!placed.Contains(next) && visited.Add(next)) pending.Push(next);
+            return visited;
+        }
+
+        private static void AddOrderRule(Dictionary<string, List<string>> before, string first, string second)
         {
             if (string.IsNullOrEmpty(first) || string.IsNullOrEmpty(second) ||
                 string.Equals(first, second, StringComparison.OrdinalIgnoreCase) ||
@@ -485,7 +541,6 @@ namespace Manager.Core.Services
                 if (string.Equals(existing, second, StringComparison.OrdinalIgnoreCase))
                     return;
             before[first].Add(second);
-            waiting[second]++;
         }
 
         /// <summary>The mod ID at the start of a rule such as "coolnether123.lifespan >= 1.2".</summary>
