@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using UnityEngine;
 
@@ -136,6 +137,42 @@ public static class UnityInitHook
     private static string _lastRegistrationError;
     private static int _sameRegistrationErrorCount;
 
+    private static class LogCallbackBinding
+    {
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate IntPtr LookupInternalCall(IntPtr method);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr GetModuleHandle(string moduleName);
+
+        [DllImport("kernel32.dll", ExactSpelling = true)]
+        private static extern IntPtr GetProcAddress(IntPtr module, string name);
+
+        private static readonly MethodInfo Method = typeof(Application).GetMethod(
+            "SetLogCallbackDefined", BindingFlags.Static | BindingFlags.NonPublic,
+            null, new[] { typeof(bool) }, null);
+        private static readonly LookupInternalCall Lookup = FindLookup();
+
+        private static LookupInternalCall FindLookup()
+        {
+            if (Method == null || (Method.GetMethodImplementationFlags() & MethodImplAttributes.InternalCall) == 0 ||
+                Environment.OSVersion.Platform != PlatformID.Win32NT)
+                return null;
+
+            IntPtr mono = GetModuleHandle("mono.dll");
+            if (mono == IntPtr.Zero) return null;
+            IntPtr address = GetProcAddress(mono, "mono_lookup_internal_call");
+            return address == IntPtr.Zero ? null :
+                (LookupInternalCall)Marshal.GetDelegateForFunctionPointer(address, typeof(LookupInternalCall));
+        }
+
+        internal static bool IsMissing()
+        {
+            // Mono caches a throwing wrapper if the first call happens before registration.
+            return Lookup != null && Lookup(Method.MethodHandle.Value) == IntPtr.Zero;
+        }
+    }
+
     public static void StartLogHookPoller()
     {
         if (_poller != null) return;
@@ -173,6 +210,7 @@ public static class UnityInitHook
         lock (_lock)
         {
             if (_logHookRegistered) return;
+            if (LogCallbackBinding.IsMissing()) return;
 
             Exception eventMainEx;
             if (TryRegisterEventHandler("logMessageReceived", out eventMainEx))
