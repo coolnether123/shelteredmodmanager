@@ -20,6 +20,13 @@ The first launch in a batch has uncontrolled caches. For cold samples, prepare f
 
 The UI pass inventories the buttons and tries selectable tabs and a small set of fixture-safe buttons. The receipt records missing automation or a timeout. An action sample measures selection or return from Invoke and main-window responsiveness. Completion of a network request requires a separate outcome signal. Use `-StartupOnly` when the UI Automation provider stalls and you need repeated startup samples.
 
+Use `-Tab 'Settings'` to repeat one tab switch without walking the rest of the
+accessibility tree. Add `-Button 'Refresh saves'` to measure a fixture-safe
+button on a chosen tab, or use `-Button` alone for the opening view. A targeted
+batch exits nonzero if it collected fewer action samples than requested. On
+64-bit Windows, the 32-bit Windows PowerShell host under `SysWOW64` is an
+alternative client for diagnosing the private-desktop automation provider.
+
 This runner covers Manager-only timing. Mod toggles and ZIP installs still require dedicated action fixtures.
 
 ## Laptop game phases

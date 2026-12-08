@@ -10,7 +10,9 @@ param(
     [Parameter(ParameterSetName = 'Measure')][ValidateRange(1, [int]::MaxValue)][int]$Runs = 10,
     [Parameter(Mandatory, ParameterSetName = 'Measure')][ValidateRange(1, [int]::MaxValue)][int]$ObservationMs,
     [Parameter(ParameterSetName = 'Measure')][switch]$FirstSinceBoot,
-    [Parameter(ParameterSetName = 'Measure')][switch]$StartupOnly
+    [Parameter(ParameterSetName = 'Measure')][switch]$StartupOnly,
+    [Parameter(ParameterSetName = 'Measure')][string]$Tab,
+    [Parameter(ParameterSetName = 'Measure')][ValidateSet('Refresh saves','Clear','Fix load order','Fix Order','Updates','Installed','Discover')][string]$Button
 )
 
 $ErrorActionPreference = 'Stop'
@@ -88,6 +90,7 @@ if ($info.fixture -ne $Fixture -or $info.mods.Count -ne 11 -or !(Test-Path -Lite
 if ("GamePath=$game" -notin @(Get-Content -LiteralPath $ini)) { throw 'Manager settings point outside the fixture.' }
 if (Get-Process -Name Manager -ErrorAction SilentlyContinue) { throw 'Close other Manager instances before measuring.' }
 if (Test-Path -LiteralPath $Output) { throw 'Choose a new output file to retain the previous measurements.' }
+if ($StartupOnly -and ($Tab -or $Button)) { throw 'Select startup-only or an action.' }
 
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase
 $references = @(
@@ -102,7 +105,7 @@ $oldTmp = $env:TMP
 try {
     $env:TEMP = $env:TMP = Join-Path $Fixture 'timing-temp'
     $samples = [ManagerTimingDesktop]::Measure(
-        $manager, $Runs, $ObservationMs, $FirstSinceBoot.IsPresent, $StartupOnly.IsPresent)
+        $manager, $Runs, $ObservationMs, $FirstSinceBoot.IsPresent, $StartupOnly.IsPresent, $Tab, $Button)
 } finally {
     $env:TEMP = $oldTemp
     $env:TMP = $oldTmp
@@ -131,6 +134,8 @@ $summary = foreach ($group in ($samples | Group-Object Action)) {
     requestedRuns = $Runs
     observationMs = $ObservationMs
     startupOnly = $StartupOnly.IsPresent
+    tab = $Tab
+    button = $Button
     summary = @($summary)
     samples = $samples
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Output -Encoding UTF8
@@ -139,4 +144,11 @@ $samples | Where-Object { $null -eq $_.Milliseconds } |
     Select-Object Action,Observation -Unique | Format-Table -Wrap
 if (@($samples | Where-Object { $_.Action -like 'Manager *start*' -or $_.Action -like 'Manager first launch*' }).Count -ne $Runs) {
     throw 'One or more Manager starts did not reach the readiness check. See the raw receipt.'
+}
+if ($Tab -or $Button) {
+    $targetAction = if ($Tab) { "Tab / $Tab" } else { 'Initial view' }
+    if ($Button) { $targetAction += " / $Button" }
+    if (@($samples | Where-Object { $_.Action -eq $targetAction -and $null -ne $_.Milliseconds }).Count -ne $Runs) {
+        throw "One or more '$targetAction' actions did not reach the readiness check. See the raw receipt."
+    }
 }
