@@ -48,6 +48,8 @@ internal static class ModManagerBehaviorHarness
             Run("atomic saves preserve locked files", AtomicSaveFailure);
             Run("missing configured game path is retained", MissingConfiguredGame);
             Run("mod updates preserve runtime files and prune verified backups", RuntimeFilesAndBackups);
+            Run("malformed load order leaves Manager startup usable", MalformedLoadOrderStartup);
+            Run("a failed close save still disposes Manager polling", FailedCloseSave);
             Run("Nexus display versions do not reject verified packages", NexusDisplayVersion);
             Run("Nexus migration uses manifest IDs and respects explicit Nexus metadata", NexusMigrationMapping);
             Run("Nexus migration offers Lifespan 2.0 even when the mod version is lower", NexusLifespanUpgrade);
@@ -82,6 +84,7 @@ internal static class ModManagerBehaviorHarness
             Run("duplicate Undo checks the destination before moving", DuplicateUndoPrecheck);
             Run("failed Scan rollback blocks until recovery", delegate { DuplicateRollback(false); });
             Run("failed Undo rollback blocks until recovery", delegate { DuplicateRollback(true); });
+            Run("manually restored duplicate backup clears the rollback block", delegate { DuplicateRollback(false, true); });
             Run("duplicate backup failure preserves both copies and the saved order", DuplicateFailure);
             Run("duplicate copies move before writing the load order", DuplicateBeforeWrite);
             Run("discovery of a single copy shows no duplicate notice", NoDuplicateNotice);
@@ -116,11 +119,18 @@ internal static class ModManagerBehaviorHarness
             Run("zip with two mods installs the same one every time", InstallAmbiguousZipDeterministic);
             Run("unsafe, empty, fake and oversized archives are refused", InstallRefusesBadArchives);
             Run("zips that would expand past the size limits are refused before extracting", InstallRefusesSizeBombs);
+            Run("Nexus enforces expanded zip and streamed download limits", NexusPackageLimits);
+            Run("Nexus rejects a file download URL before opening it", NexusRejectsFileDownload);
             Run("mods with missing metadata or reserved names are refused", InstallRefusesBadMods);
             Run("folders already in the mods folder are refused", InstallRefusesInsideModsFolder);
             Run("replacing asks first, keeps a backup and can be declined", InstallReplace);
             Run("a different mod in the target folder is never overwritten", InstallFolderCollision);
             Run("a failed replace leaves the installed mod intact", InstallRollbackOnLockedFile);
+            Run("interrupted local swap restores the previous mod on startup", RecoverLocalSwap);
+            Run("local 2.0 port checks compatibility and leaves old DLLs in backup", InstallLocalPort);
+            Run("linked Nexus ID appears only in developer details", NexusLinkDetails);
+            Run("dependency names replace IDs in player mode", PlayerDependencyNames);
+            Run("About website links dispatch only HTTP and HTTPS", SafeAboutWebsite);
             Run("installing the same zip twice gives the same files", InstallIdempotent);
             Run("non-ASCII folder names install", InstallUnicodeFolder);
 
@@ -875,7 +885,7 @@ internal static class ModManagerBehaviorHarness
             "an occupied destination must be rejected before any Undo move");
     }
 
-    private static void DuplicateRollback(bool undo)
+    private static void DuplicateRollback(bool undo, bool manuallyRestored)
     {
         string root = NewDir(undo ? "duplicate-undo-rollback" : "duplicate-scan-rollback");
         string low = WriteDuplicateCopy(root, "Low", "test.sample", "1.0", "2.0", 0);
@@ -885,6 +895,8 @@ internal static class ModManagerBehaviorHarness
         bool failMove = !undo;
         bool failRollback = true;
         bool moved = false;
+        string movedFrom = null;
+        string movedTo = null;
         var guard = NewDuplicateGuard(delegate(string from, string to)
         {
             if (moved && failMove)
@@ -895,6 +907,8 @@ internal static class ModManagerBehaviorHarness
             if (moved && failRollback)
                 throw new IOException("fixture rollback failure");
             Directory.Move(from, to);
+            movedFrom = from;
+            movedTo = to;
             moved = true;
         });
         bool failed = false;
@@ -922,9 +936,16 @@ internal static class ModManagerBehaviorHarness
         catch (IOException ex) { failed = ex.Message == message; }
         Check(failed, "launch and order writes must remain blocked");
         failRollback = false;
+        if (manuallyRestored)
+            Directory.Move(movedTo, movedFrom);
         Call(guard, "Scan", root, true);
         Check(!(bool)Call(guard, "IsBlocked", root) && Directory.Exists(high) && !Directory.Exists(low),
             "retry after recovery must leave one active copy and clear the block");
+    }
+
+    private static void DuplicateRollback(bool undo)
+    {
+        DuplicateRollback(undo, false);
     }
 
     private static void DuplicateFailure()
@@ -1861,6 +1882,46 @@ internal static class ModManagerBehaviorHarness
         Check(Directory.GetDirectories(mods).Length == 0, "refused archives left folders in the mods folder");
     }
 
+    private static void NexusPackageLimits()
+    {
+        string zip = Path.Combine(NewDir("nexus-limits"), "oversized.zip");
+        WriteZip(zip, true, "Mod/About/About.json", AboutJson("tester.limit", "Limit", "1"), "Mod/data.bin", "small");
+        DeclareSize(zip, "Mod/data.bin", 600u * 1024 * 1024);
+        string mods = NewDir("nexus-limits-mods");
+        string error;
+        var result = NexusFixtureInstaller().DownloadAndInstall(zip, mods,
+            new NexusRemoteMod { GameDomain = "sheltered", ModId = 42 },
+            new NexusRemoteModFile { FileId = 1 }, out error);
+        Check(result == null && error != null && error.Contains("expanded size"), "Nexus did not apply the expansion limit: " + error);
+        Check(Directory.GetDirectories(mods).Length == 0, "Nexus published an oversized archive");
+
+        using (var input = new MemoryStream(new byte[81921]))
+        using (var output = new MemoryStream())
+        {
+            try
+            {
+                Call(typeof(NexusInstallService), "CopyBoundedDownload", input, output, 81920L);
+                throw new Exception("download stream exceeded the cap");
+            }
+            catch (InvalidDataException ex)
+            {
+                Check(ex.Message.Contains("81921") && output.Length == 81920, "limit hit after writing excess bytes");
+            }
+        }
+    }
+
+    private static void NexusRejectsFileDownload()
+    {
+        string zip = Path.Combine(NewDir("nexus-file-uri"), "fixture.zip");
+        WriteZip(zip, false, "Fixture/About/About.json", AboutJson("tester.fileuri", "Fixture", "1"));
+        string mods = NewDir("nexus-file-uri-mods");
+        string error;
+        var result = Installer().DownloadAndInstall(new Uri(zip).AbsoluteUri, mods,
+            new NexusRemoteMod { GameDomain = "sheltered", ModId = 42 },
+            new NexusRemoteModFile { FileId = 1 }, out error);
+        Check(result == null && error != null && error.Contains("HTTPS"), "Nexus accepted a non-HTTPS download URL: " + error);
+    }
+
     /// <summary>Rewrites an entry's declared expanded size in the central directory.</summary>
     private static void DeclareSize(string zipPath, string entryName, uint size)
     {
@@ -1961,7 +2022,7 @@ internal static class ModManagerBehaviorHarness
         Check(File.Exists(Path.Combine(third.InstalledPath, "data/save.txt")), "runtime file became package-owned");
         File.Delete(Path.Combine(third.InstalledPath, "About/_smm_package_files.json"));
         File.WriteAllText(Path.Combine(third.InstalledPath, "legacy.dat"), "legacy");
-        NexusInstallResult nexus = Installer().DownloadAndInstall(new Uri(zip).AbsoluteUri, mods,
+        NexusInstallResult nexus = NexusFixtureInstaller().DownloadAndInstall(zip, mods,
             new NexusRemoteMod { GameDomain = "sheltered", ModId = 42 }, new NexusRemoteModFile { FileId = 7 },
             new NexusInstallTargetContext { ExpectedLocalModId = "tester.runtime", ExistingInstalledPath = third.InstalledPath }, out error);
         Check(nexus != null, "Nexus update failed: " + error);
@@ -2005,6 +2066,169 @@ internal static class ModManagerBehaviorHarness
         string error;
         Check(Install(zip, mods, true, out modId, out error) == null && error != null, "overwrote a different mod's folder");
         Check(new ModDiscoveryService((string)null).DiscoverMods(mods)[0].Id == "someone.else", "the other mod changed");
+    }
+
+    private static void RecoverLocalSwap()
+    {
+        string mods = NewDir("local-recovery");
+        string target = Path.Combine(mods, "PlayerMod");
+        WriteModFolder(target, "tester.swap", "Player Mod", "1", null);
+        File.WriteAllText(Path.Combine(target, "player.txt"), "original");
+        string attempt = Path.Combine(mods, "_smm_staging/local-" + Guid.NewGuid().ToString("N"));
+        WriteModFolder(Path.Combine(attempt, "payload"), "tester.swap", "Player Mod", "2", null);
+        string receipt = Path.Combine(attempt, "pending-swap.json");
+        File.WriteAllText(receipt, "[\"PlayerMod\",\"PlayerMod-old\"]");
+        string backupRoot = Path.Combine(mods, "_smm_backup");
+        Directory.CreateDirectory(backupRoot);
+        string backup = Path.Combine(backupRoot, "PlayerMod-old");
+        Directory.Move(target, backup);
+
+        Check((bool)Call(typeof(NexusInstallService), "RecoverPendingLocalInstalls", mods), "old mod was not recovered");
+        SameText("original", File.ReadAllText(Path.Combine(target, "player.txt")), "recovered player's files");
+        Check(!Directory.Exists(attempt), "interrupted staged payload left behind");
+        Check(!(bool)Call(typeof(NexusInstallService), "RecoverPendingLocalInstalls", mods), "recovery was not idempotent");
+    }
+
+    private static void InstallLocalPort()
+    {
+        const string id = "tester.localport";
+        string mods = NewDir("local-port");
+        string old = Path.Combine(mods, "Existing");
+        WriteApiAbout(old, id, "1.0", "1.2.2.0");
+        Directory.CreateDirectory(Path.Combine(old, "Assemblies"));
+        File.WriteAllBytes(Path.Combine(old, "Assemblies/LegacyFixture.dll"), LegacyPluginBytes());
+        File.WriteAllText(Path.Combine(old, "player.txt"), "settings");
+        string zip = Path.Combine(NewDir("local-port-package"), "port.zip");
+        string installedId, error;
+
+        WriteZip(zip, false, "About/About.json", AboutJson(id, "Port", "2.0"));
+        Check(Install(zip, mods, true, out installedId, out error) == null && error != null &&
+            error.Contains("does not declare"), "accepted a port without a 2.0 declaration: " + error);
+        WriteZip(zip, false, "About/About.json", ApiAbout(id, "2.0", "2.0.0.0"));
+        var result = Install(zip, mods, true, out installedId, out error);
+        Check(result != null, "local port rejected: " + error);
+        Check(!File.Exists(Path.Combine(old, "Assemblies/LegacyFixture.dll")), "obsolete DLL survived in the active mod");
+        Check(File.Exists(Path.Combine(result.BackupPath, "Assemblies/LegacyFixture.dll")), "obsolete DLL was lost");
+        SameText("settings", File.ReadAllText(Path.Combine(old, "player.txt")), "retained player settings");
+    }
+
+    private static void NexusLinkDetails()
+    {
+        using (var panel = new ModDetailsPanel())
+        {
+            panel.ShowMod(new ModItem("tester.link", "Linked Mod", NewDir("nexus-details"))
+            {
+                NexusGameDomain = "sheltered",
+                NexusModId = 3
+            });
+            var technical = (Label)Field(panel, "_idLabel");
+            SameText("Linked to Nexus Mods", ((Label)Field(panel, "_nexusStatusLabel")).Text, "player-facing status");
+            Check(!technical.Visible, "technical details visible in player mode");
+            panel.ShowTechnicalDetails = true;
+            Check(technical.Visible && technical.Text.Contains("sheltered/3"), "developer details omitted the Nexus ID");
+            Check(((LinkLabel)Field(panel, "_nexusLink")).Visible, "Open Nexus page action is hidden");
+        }
+    }
+
+    private static void PlayerDependencyNames()
+    {
+        TabFixture fixture = NewTab(null);
+        using (fixture.Tab)
+        {
+            WriteModFolder(Path.Combine(fixture.ModsPath, "Addon"), "test.addon", "Addon", "1.0",
+                new[] { "test.core>=2.0", "unavailable.core" });
+            fixture.Tab.RefreshMods();
+            var list = (ModSwitchList)Field(fixture.Tab, "_modList");
+            IntPtr handle = ((ListBox)Field(list, "_list")).Handle;
+            list.SelectMod("test.addon");
+            var panel = (ModDetailsPanel)Field(fixture.Tab, "_detailsPanel");
+            var label = (Label)Field(panel, "_dependsOnValue");
+            SameText("Core >=2.0, unavailable.core", label.Text, "player dependency names");
+            panel.ShowTechnicalDetails = true;
+            SameText("test.core>=2.0, unavailable.core", label.Text, "developer dependency IDs");
+        }
+    }
+
+    private static void SafeAboutWebsite()
+    {
+        using (var panel = new ModDetailsPanel())
+        {
+            string opened = null;
+            panel.WebsiteClicked += delegate(object sender, string url) { opened = url; };
+            var mod = new ModItem("tester.website", "Website", NewDir("website"));
+            foreach (string invalid in new[] { "file:///C:/fixtures/readme.txt", "local.cmd", "ftp://example.invalid/mod" })
+            {
+                mod.Website = invalid;
+                panel.ShowMod(mod);
+                Call(panel, "WebsiteLink_LinkClicked", null, null);
+                Check(opened == null && !((LinkLabel)Field(panel, "_websiteLink")).Visible, "accepted a non-web About link");
+            }
+            foreach (string valid in new[] { "http://example.invalid/mod", "https://example.invalid/mod" })
+            {
+                mod.Website = valid;
+                panel.ShowMod(mod);
+                Call(panel, "WebsiteLink_LinkClicked", null, null);
+                SameText(valid, opened, "web link");
+                Check(((LinkLabel)Field(panel, "_websiteLink")).Visible, "web link was hidden");
+            }
+        }
+    }
+
+    private static Form ManagerFixture(string name, out string mods, out string ini)
+    {
+        string game = NewDir(name);
+        string path = Path.Combine(game, "Sheltered.exe");
+        File.WriteAllText(path, "synthetic");
+        mods = Path.Combine(game, "mods");
+        Directory.CreateDirectory(mods);
+        ini = Path.Combine(game, "manager.ini");
+        var form = new Manager.MainForm();
+        SetField(form, "_settings", new AppSettings
+        {
+            GamePath = path,
+            ModsPath = mods,
+            EnableNexusIntegration = false,
+            LastSeenReleaseNoticeVersion = "2.0.0"
+        });
+        SetField(form, "_settingsService", new SettingsService(ini));
+        return form;
+    }
+
+    private static void MalformedLoadOrderStartup()
+    {
+        string mods, ini;
+        using (var form = ManagerFixture("malformed-order-startup", out mods, out ini))
+        {
+            string path = Path.Combine(mods, "loadorder.json");
+            File.WriteAllText(path, "{ broken load order");
+            IntPtr handle = form.Handle;
+            Call(form, "MainForm_Load", form, EventArgs.Empty);
+            try
+            {
+                Check(Field(form, "_restartPollTimer") != null, "startup stopped before the UI was ready");
+                SameText("Mod order unavailable", ((Label)Field(form, "_modsCountLabel")).Text, "header state");
+                SameText("{ broken load order", File.ReadAllText(path), "user order");
+            }
+            finally
+            {
+                ((System.Windows.Forms.Timer)Field(form, "_restartPollTimer")).Dispose();
+                ((System.Windows.Forms.Timer)Field(form, "_nexusProtocolPollTimer")).Dispose();
+            }
+        }
+    }
+
+    private static void FailedCloseSave()
+    {
+        string mods, ini;
+        using (var form = ManagerFixture("failed-close-save", out mods, out ini))
+        using (var timer = new System.Windows.Forms.Timer())
+        {
+            timer.Start();
+            SetField(form, "_nexusProtocolPollTimer", timer);
+            using (var locked = new FileStream(ini, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+                Call(form, "MainForm_FormClosing", form, new FormClosingEventArgs(CloseReason.UserClosing, false));
+            Check(Field(form, "_nexusProtocolPollTimer") == null && !timer.Enabled, "settings write failure bypassed polling cleanup");
+        }
     }
 
     private static void InstallRollbackOnLockedFile()

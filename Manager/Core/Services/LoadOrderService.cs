@@ -544,7 +544,7 @@ namespace Manager.Core.Services
         }
 
         /// <summary>The mod ID at the start of a rule such as "coolnether123.lifespan >= 1.2".</summary>
-        private static string RuleId(string rule)
+        internal static string RuleId(string rule)
         {
             var match = System.Text.RegularExpressions.Regex.Match(rule ?? string.Empty, @"^\s*([A-Za-z0-9_.-]+)");
             return match.Success ? match.Groups[1].Value.ToLowerInvariant() : null;

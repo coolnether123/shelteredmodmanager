@@ -1,12 +1,15 @@
 param(
     [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot),
     [string]$CandidatePackage,
-    [string]$PublishedRc6Package
+    [string]$PublishedRc6Package,
+    [string]$CompiledSmm,
+    [switch]$ReviewOnly
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = [IO.Path]::GetFullPath($RepoRoot)
-$updater = Join-Path $repoRoot 'Dist\SMM\ManagerUpdater.exe'
+if (!$CompiledSmm) { $CompiledSmm = Join-Path $repoRoot 'Dist\SMM' }
+$updater = Join-Path $CompiledSmm 'ManagerUpdater.exe'
 if (-not (Test-Path -LiteralPath $updater)) {
     throw "ManagerUpdater.exe was not built: $updater"
 }
@@ -60,7 +63,7 @@ function Invoke-Updater {
         '--backup', ('"{0}"' -f $Backup),
         '--restart', ('"{0}"' -f (Join-Path $Current 'Manager.exe'))
     )
-    $process = Start-Process -FilePath $updater -ArgumentList $arguments -Wait -PassThru
+    $process = Start-Process -FilePath $updater -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
     return $process.ExitCode
 }
 
@@ -68,6 +71,54 @@ function Assert-SameFile([string]$Left, [string]$Right) {
     if ((Get-FileHash -LiteralPath $Left).Hash -ne (Get-FileHash -LiteralPath $Right).Hash) {
         throw "File changed during update: $Right"
     }
+}
+
+function Test-RecoveryAcrossUpdates {
+    $game = [IO.Path]::Combine($testRoot, 'two-updates')
+    $current = Join-Path $game 'SMM'
+    New-TestTree -Root $current
+    $save = Join-Path $game 'saves\savedata_01.dat'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $save) | Out-Null
+    [IO.File]::WriteAllText($save, 'original pre-2.0 save')
+    $manager = [Reflection.Assembly]::LoadFile((Join-Path $CompiledSmm 'Manager.exe'))
+    $type = $manager.GetType('Smm.FirstRun.PreUpgradeSaveBackup', $true)
+    $bindings = [Reflection.BindingFlags]'Instance,Public,NonPublic'
+    $constructor = $type.GetConstructor($bindings, $null, [type[]]@([string]), $null)
+    $snapshot = $constructor.Invoke([object[]]@($game))
+    $original = $type.GetMethod('Ensure', $bindings).Invoke($snapshot, @())
+
+    $receipt = 'Backups\legacy-import\state.txt'
+    $displaced = 'Backups\legacy-import\previous\PlayerMod\player.txt'
+    $tidied = 'Backups\old-1.2.2\SMM_Steam_v1.2.2\SMM\ModAPI.dll'
+    foreach ($relative in @($receipt, $displaced, $tidied)) {
+        $path = Join-Path $current $relative
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
+        [IO.File]::WriteAllText($path, $relative)
+    }
+    $updateRoot = Join-Path $game '_smm_update'
+    foreach ($generation in 1, 2) {
+        [IO.File]::WriteAllText($save, "upgraded save generation $generation")
+        $staged = Join-Path $game "staged-$generation"
+        New-TestTree -Root $staged
+        $code = Invoke-Updater -Current $current -Staged $staged -Backup (Join-Path $updateRoot "backup_$generation")
+        if ($code -ne 0) { throw "Update $generation failed with exit $code." }
+
+        # Exercise the same first-run path that would capture already-upgraded saves.
+        $null = $type.GetMethod('Ensure', $bindings).Invoke($snapshot, @())
+    }
+    if (Test-Path -LiteralPath (Join-Path $updateRoot 'backup_1')) { throw 'The first rollback copy survived pruning.' }
+    # Settings calls this restore operation after the player confirms.
+    $type.GetMethod('Restore', $bindings).Invoke($snapshot, @())
+    if ([IO.File]::ReadAllText($save) -ne 'original pre-2.0 save') {
+        throw 'Settings restore did not recover the original pre-2.0 save after two updates.'
+    }
+    if (!(Test-Path -LiteralPath $original)) { throw 'The original snapshot identity changed.' }
+    foreach ($relative in @($receipt, $displaced, $tidied)) {
+        if ([IO.File]::ReadAllText((Join-Path $current $relative)) -ne $relative) {
+            throw "Recovery data changed during update: $relative"
+        }
+    }
+    Write-Host 'PASS Two updates preserve the original Settings restore and the whole recovery tree'
 }
 
 function Test-Rc6Upgrade {
@@ -215,6 +266,11 @@ public static class FakeHealthyManager
     Add-Type -TypeDefinition 'public static class FakeEarlyExitManager { public static void Main(string[] args) { for (int i=0; i+1<args.Length; i++) if(args[i]=="--update-health-file") { System.IO.File.WriteAllText(args[i+1], "ready"); return; } } }' -OutputAssembly $earlyExitManagerPath -OutputType ConsoleApplication
     $env:SMM_UPDATER_NO_UI = '1'
 
+    if ($ReviewOnly) {
+        Test-RecoveryAcrossUpdates
+        return
+    }
+
     $successRoot = Join-Path $testRoot 'success'
     $current = Join-Path $successRoot 'SMM'
     $staged = Join-Path $successRoot 'staged-SMM'
@@ -266,6 +322,8 @@ public static class FakeHealthyManager
     New-TestTree -Root $rollbackCurrent
     New-TestTree -Root $rollbackStaged
     Set-Content -LiteralPath (Join-Path $rollbackCurrent 'known-good.dll') -Value 'good' -Encoding ASCII
+    New-Item -ItemType Directory -Path (Join-Path $rollbackCurrent 'Backups\migration') | Out-Null
+    Set-Content -LiteralPath (Join-Path $rollbackCurrent 'Backups\migration\state.txt') -Value 'imported'
 
     $env:SMM_UPDATER_TEST_FAIL_BEFORE_RESTART = '1'
     $exitCode = Invoke-Updater -Current $rollbackCurrent -Staged $rollbackStaged -Backup $rollbackBackup
@@ -273,6 +331,9 @@ public static class FakeHealthyManager
     if ($exitCode -eq 0) { throw 'An injected restart failure unexpectedly succeeded.' }
     if (-not (Test-Path -LiteralPath (Join-Path $rollbackCurrent 'known-good.dll'))) { throw 'Rollback did not restore the known-good installation.' }
     if (Test-Path -LiteralPath $rollbackBackup) { throw 'Rollback left the old installation stranded at the backup path.' }
+    if ((Get-Content -LiteralPath (Join-Path $rollbackCurrent 'Backups\migration\state.txt')) -ne 'imported') {
+        throw 'Rollback lost the recovery tree.'
+    }
 
     $healthRoot = Join-Path $testRoot 'health-rollback'
     $healthCurrent = Join-Path $healthRoot 'SMM'
@@ -309,6 +370,7 @@ public static class FakeHealthyManager
 
     Write-Host 'Manager self-update process tests passed: 5 scenarios.'
     if ($CandidatePackage) { Test-Rc6Upgrade }
+    Test-RecoveryAcrossUpdates
 }
 finally {
     Remove-Item Env:SMM_UPDATER_NO_UI -ErrorAction SilentlyContinue

@@ -29,6 +29,7 @@ namespace ShelteredAPI.Harmony
         {
             try
             {
+                SaveRuntimeState.ClearActiveCustomSession();
                 bool managerDrivenLaunch = false;
                 if (!_autoLoadChecked)
                 {

@@ -879,15 +879,6 @@ namespace ModAPI.Core
                     MMLog.WriteDebug("Initializing plugin: " + type.FullName);
                     MeasureStartupPhase("Plugin " + type.FullName + " Initialize", delegate { plugin.Initialize(ctx); });
 
-                    _plugins.Add(plugin);
-
-                    var u = plugin as IModUpdate; if (u != null) _updates.Add(u);
-                    var s = plugin as IModShutdown; if (s != null) _shutdown.Add(s);
-                    var se = plugin as IModSceneEvents; if (se != null) _sceneEvents.Add(se);
-                    var ss = plugin as IModSessionEvents; if (ss != null) _sessionEvents.Add(ss);
-
-
-
                     var settingsProvider = plugin as ISettingsProvider;
                     if (entry != null && entry.SettingsProvider == null && settingsProvider != null)
                     {
@@ -908,6 +899,11 @@ namespace ModAPI.Core
 
                     MMLog.WriteDebug("Starting plugin: " + type.FullName);
                     MeasureStartupPhase("Plugin " + type.FullName + " Start", delegate { plugin.Start(ctx); });
+                    _plugins.Add(plugin);
+                    var u = plugin as IModUpdate; if (u != null) _updates.Add(u);
+                    var s = plugin as IModShutdown; if (s != null) _shutdown.Add(s);
+                    var se = plugin as IModSceneEvents; if (se != null) _sceneEvents.Add(se);
+                    var ss = plugin as IModSessionEvents; if (ss != null) _sessionEvents.Add(ss);
                     ModRuntime.RecordSuccessfulLoad(entry);
                     ctx.Log.Info("Started.");
                 }

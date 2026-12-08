@@ -291,6 +291,8 @@ namespace Manager.Core.Services
             var remaining = new List<Move>();
             foreach (var move in moves)
             {
+                if (!Directory.Exists(move.To) && Directory.Exists(move.From))
+                    continue;
                 try { _moveDirectory(move.To, move.From); }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {

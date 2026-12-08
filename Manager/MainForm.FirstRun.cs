@@ -11,21 +11,27 @@ namespace Manager
     public partial class MainForm
     {
         private string _preparedGamePath;
+        private bool _startupPreparationPending = true;
+        private bool _preparingFirstRun;
 
-        private bool PrepareFirstRun(bool refreshTabs)
+        private bool PrepareFirstRun(bool showRunningWarning)
         {
-            if (!_settings.IsGamePathValid) return false;
+            if (_preparingFirstRun || !_settings.IsGamePathValid) return false;
             string gamePath = _settings.GamePath;
-            if (string.Equals(_preparedGamePath, gamePath, StringComparison.OrdinalIgnoreCase)) return true;
-            if (IsShelteredRunning())
+            bool alreadyPrepared = string.Equals(_preparedGamePath, gamePath, StringComparison.OrdinalIgnoreCase);
+            if (!alreadyPrepared && IsShelteredRunning())
             {
-                if (refreshTabs)
+                if (showRunningWarning)
                     MessageBox.Show(this, "Close Sheltered before preparing the first 2.0 backup.", "Sheltered is running");
                 return false;
             }
 
+            _preparingFirstRun = true;
             try
             {
+                if (NexusInstallService.RecoverPendingLocalInstalls(_settings.ModsPath))
+                    UpdateStatusCounts(_modManagerTab.RefreshModsAndCountEnabled());
+                if (alreadyPrepared) return true;
                 var backup = new PreUpgradeSaveBackup(Path.GetDirectoryName(gamePath));
                 backup.Ensure();
                 var migration = new LegacyInstallMigration(gamePath);
@@ -49,13 +55,7 @@ namespace Manager
                     reloaded.GamePath = gamePath;
                     reloaded.ModsPath = Path.Combine(Path.GetDirectoryName(gamePath), "mods");
                     ApplyInstalledApiVersions(reloaded, DetectInstalledApiVersions(reloaded));
-                    if (refreshTabs)
-                        SettingsService_SettingsChanged(reloaded);
-                    else
-                    {
-                        _settings = reloaded;
-                        RecreateNexusService();
-                    }
+                    SettingsService_SettingsChanged(reloaded);
                     MessageBox.Show(this,
                         "Your old files were imported. You can move the old 1.2.2 folder into backups from Settings.",
                         "Import complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -71,6 +71,10 @@ namespace Manager
                     "Sheltered Mod Manager could not finish the first-run backup or import. Close Sheltered and check that the game folder is writable and has room for a backup. Try Play again when ready.",
                     "First-run setup needs attention", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
+            }
+            finally
+            {
+                _preparingFirstRun = false;
             }
         }
 

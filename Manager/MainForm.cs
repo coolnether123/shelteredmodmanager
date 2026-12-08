@@ -116,6 +116,7 @@ namespace Manager
                 AccessibleName = "Play Sheltered with your mods"
             };
             _headerPlayButton.Click += HeaderPlayButton_Click;
+            _headerPlayButton.Enabled = false;
             _headerToolTip.SetToolTip(_headerPlayButton, "Launch Sheltered with your active mods (F5)");
             _headerPlayHost = new TableLayoutPanel
             {
@@ -135,6 +136,8 @@ namespace Manager
 
         private void HeaderPlayButton_Click(object sender, EventArgs e)
         {
+            if (_startupPreparationPending || _preparingFirstRun)
+                return;
             if (_settings == null || !_settings.IsGamePathValid)
             {
                 _tabControl.SelectedTab = _gameSetupPage;
@@ -153,16 +156,18 @@ namespace Manager
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
-        private void UpdateHeaderPlayButton(int activeMods)
+        private void UpdateHeaderPlayButton(int? activeMods)
         {
             if (_headerPlayButton == null)
                 return;
             bool ready = _settings != null && _settings.IsGamePathValid;
             _headerPlayButton.Text = ready ? "Play" : "Set up game";
             _headerPlayButton.Kind = ready ? ActionButtonKind.Primary : ActionButtonKind.Secondary;
-            _headerToolTip.SetToolTip(_headerPlayButton, ready
-                ? "Launch Sheltered with your " + FormatCount(activeMods, "active mod") + " (F5)"
-                : "Choose the game in Game setup first");
+            _headerToolTip.SetToolTip(_headerPlayButton, !ready
+                ? "Choose the game in Game setup first"
+                : activeMods.HasValue
+                    ? "Launch Sheltered with your " + FormatCount(activeMods.Value, "active mod") + " (F5)"
+                    : "Launch Sheltered (F5)");
         }
 
         private void InitializeCustomResources()
@@ -767,7 +772,6 @@ namespace Manager
 
         private void MainForm_Load(object sender, EventArgs e)
         {
-            PrepareFirstRun(false);
             _settingsService.SettingsChanged += SettingsService_SettingsChanged;
             FitDefaultSizeToScreen();
             ApplySavedWindowPlacement();
@@ -779,6 +783,7 @@ namespace Manager
 
             // Initialize tabs with services and settings
             _gameSetupTab.Initialize(_settings);
+            _gameSetupTab.SetLaunchPreparationPending(true);
             _modManagerTab.Initialize(_discoveryService, _orderService, _settings, _nexusService);
             _nexusTab.Initialize(_nexusService, _settings, APP_VERSION);
             _nexusUploadTab.Initialize(_nexusService, _settings);
@@ -812,10 +817,29 @@ namespace Manager
             StartRestartPollTimer();
             StartNexusProtocolPolling();
 
-            BeginInvoke((MethodInvoker)ShowReleaseNoticeIfNeeded);
-            BeginInvoke((MethodInvoker)CheckForUnreportedCrash);
-            if (!string.IsNullOrEmpty(_startupNexusLink))
-                BeginInvoke((MethodInvoker)delegate { HandleNexusProtocolLink(_startupNexusLink); });
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e); // The updater's Shown handler acknowledges startup here.
+            BeginInvoke((MethodInvoker)delegate
+            {
+                try
+                {
+                    PrepareFirstRun(false);
+                    UpdateFirstRunActions();
+                }
+                finally
+                {
+                    _startupPreparationPending = false;
+                    _headerPlayButton.Enabled = true;
+                    _gameSetupTab.SetLaunchPreparationPending(false);
+                }
+                ShowReleaseNoticeIfNeeded();
+                CheckForUnreportedCrash();
+                if (!string.IsNullOrEmpty(_startupNexusLink))
+                    HandleNexusProtocolLink(_startupNexusLink);
+            });
         }
 
         private void StartNexusProtocolPolling()
@@ -934,23 +958,31 @@ namespace Manager
 
             CaptureWindowPlacement();
 
-            RefreshRuntimeWritableSettings();
-            // Save settings on close
-            _settingsService.Save(_settings);
-            
-            // Stop timer
-            if (_restartPollTimer != null)
+            try
             {
-                _restartPollTimer.Stop();
-                _restartPollTimer.Dispose();
+                RefreshRuntimeWritableSettings();
+                _settingsService.Save(_settings);
             }
-            if (_nexusProtocolPollTimer != null)
+            catch (IOException ex)
             {
-                _nexusProtocolPollTimer.Stop();
-                _nexusProtocolPollTimer.Dispose();
-                _nexusProtocolPollTimer = null;
+                System.Diagnostics.Trace.TraceWarning("Could not save Manager settings before closing: " + ex);
             }
-            NexusProtocolHandlerService.RestorePreviousHandler();
+            finally
+            {
+                if (_restartPollTimer != null)
+                {
+                    _restartPollTimer.Stop();
+                    _restartPollTimer.Dispose();
+                    _restartPollTimer = null;
+                }
+                if (_nexusProtocolPollTimer != null)
+                {
+                    _nexusProtocolPollTimer.Stop();
+                    _nexusProtocolPollTimer.Dispose();
+                    _nexusProtocolPollTimer = null;
+                }
+                NexusProtocolHandlerService.RestorePreviousHandler();
+            }
         }
 
         private void TabControl_SelectedIndexChanged(object sender, EventArgs e)
@@ -1047,6 +1079,8 @@ namespace Manager
 
         private void GameSetupTab_LaunchRequested(bool withMods)
         {
+            if (_startupPreparationPending || _preparingFirstRun)
+                return;
             try
             {
                 if (!_settings.IsGamePathValid)
@@ -2431,28 +2465,36 @@ namespace Manager
             _settings.AutoCondenseSaves = _settingsService.LoadAutoCondensePreference();
         }
 
-        private void UpdateStatusCounts(int? refreshedEnabledCount = null)
+        private void UpdateStatusCounts()
         {
+            int? count = null;
             if (_settings.IsModsPathValid)
             {
-                int count;
-                if (refreshedEnabledCount.HasValue)
-                {
-                    count = refreshedEnabledCount.Value;
-                }
-                else
+                try
                 {
                     // Only count mods that are both in load order and discovered on disk.
                     var allMods = _discoveryService.DiscoverMods(_settings.ModsPath);
                     count = _orderService.GetEnabledMods(allMods, _settings.ModsPath).Count;
                 }
+                catch (IOException ex)
+                {
+                    System.Diagnostics.Trace.TraceWarning("Could not count active mods: " + ex);
+                }
+            }
+            UpdateStatusCounts(count);
+        }
 
+        private void UpdateStatusCounts(int? count)
+        {
+            if (_settings.IsModsPathValid)
+            {
                 string apiVersion = FormatInstalledApiVersions(_settings);
 
                 _statusReady = true;
                 _statusLabel.Text = "Ready to play";
                 _statusLabel.ForeColor = ManagerTheme.Current.Success;
-                _modsCountLabel.Text = count == 0 ? "No mods active" : (count == 1 ? "1 mod active" : count + " mods active");
+                _modsCountLabel.Text = !count.HasValue ? "Mod order unavailable"
+                    : count == 0 ? "No mods active" : (count == 1 ? "1 mod active" : count + " mods active");
                 // Loader versions are support detail: shown on hover, and only
                 // surfaced in the header when a loader file is missing.
                 _loaderMissing = string.IsNullOrEmpty(_settings.InstalledModApiVersion) || string.IsNullOrEmpty(_settings.InstalledShelteredApiVersion);
@@ -2546,7 +2588,9 @@ namespace Manager
 
         private void RestartPollTimer_Tick(object sender, EventArgs e)
         {
-            CheckAndHandleRestartRequest();
+            if (!_startupPreparationPending && !_preparingFirstRun &&
+                string.Equals(_preparedGamePath, _settings.GamePath, StringComparison.OrdinalIgnoreCase))
+                CheckAndHandleRestartRequest();
         }
 
         #region Restart Request Handling

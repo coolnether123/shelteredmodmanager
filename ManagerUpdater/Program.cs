@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -146,7 +147,6 @@ namespace ManagerUpdater
                 PreserveLocalState(options, log);
                 ValidateInstalledManager(options);
                 StartManager(options, log);
-
             }
             catch
             {
@@ -217,6 +217,48 @@ namespace ManagerUpdater
                 Path.Combine(options.BackupDirectory, "Feedback"),
                 Path.Combine(options.CurrentDirectory, "Feedback"),
                 log);
+
+            string originalRecovery = Path.Combine(options.BackupDirectory, "Backups");
+            string installedRecovery = Path.Combine(options.CurrentDirectory, "Backups");
+            if (Directory.Exists(installedRecovery) || File.Exists(installedRecovery))
+                throw new InvalidDataException("An update package must not contain local recovery data.");
+            FileAttributes recoveryAttributes;
+            try { recoveryAttributes = File.GetAttributes(originalRecovery); }
+            catch (FileNotFoundException) { return; }
+            catch (DirectoryNotFoundException) { return; }
+            if ((recoveryAttributes & FileAttributes.Directory) == 0)
+                throw new IOException("The local recovery path is not a directory: " + originalRecovery);
+
+            CopyAndVerifyRecoveryTree(originalRecovery, installedRecovery);
+            log.Write("Preserved and verified the local recovery tree.");
+        }
+
+        private static void CopyAndVerifyRecoveryTree(string source, string destination)
+        {
+            if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Cannot copy a linked recovery directory: " + source);
+            Directory.CreateDirectory(destination);
+            using (SHA256 hash = SHA256.Create())
+            {
+                foreach (string file in Directory.GetFiles(source))
+                {
+                    if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
+                        throw new IOException("Cannot copy a linked recovery file: " + file);
+                    string target = Path.Combine(destination, Path.GetFileName(file));
+                    File.Copy(file, target);
+                    using (Stream original = File.OpenRead(file))
+                    using (Stream copy = File.OpenRead(target))
+                    {
+                        if (original.Length != copy.Length ||
+                            !string.Equals(Convert.ToBase64String(hash.ComputeHash(original)),
+                                           Convert.ToBase64String(hash.ComputeHash(copy)),
+                                           StringComparison.Ordinal))
+                            throw new IOException("Recovery file verification failed: " + file);
+                    }
+                }
+            }
+            foreach (string directory in Directory.GetDirectories(source))
+                CopyAndVerifyRecoveryTree(directory, Path.Combine(destination, Path.GetFileName(directory)));
         }
 
         private static void CopyFileIfPresent(string source, string destination, UpdateLog log)
@@ -294,8 +336,9 @@ namespace ManagerUpdater
                 throw new InvalidOperationException("Manager.exe could not be restarted.");
             try
             {
-                DateTime deadline = DateTime.UtcNow.AddSeconds(30);
-                while (DateTime.UtcNow < deadline)
+                // A running Manager may be waiting for the player. Roll back on
+                // process exit before readiness, never on elapsed startup time.
+                while (true)
                 {
                     if (File.Exists(healthFile))
                     {
@@ -310,17 +353,6 @@ namespace ManagerUpdater
                         throw new InvalidOperationException("The updated manager exited before reporting a healthy startup.");
                     System.Threading.Thread.Sleep(200);
                 }
-
-                try
-                {
-                    if (!process.HasExited)
-                    {
-                        process.Kill();
-                        process.WaitForExit(5000);
-                    }
-                }
-                catch { }
-                throw new TimeoutException("The updated manager did not report a healthy startup within 30 seconds.");
             }
             finally
             {

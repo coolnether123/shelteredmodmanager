@@ -672,14 +672,20 @@ namespace Manager.Views
         /// </summary>
         public void UpdateStatus(bool isValid, int enabledModCount, string modApiVersion)
         {
+            UpdateStatus(isValid, (int?)enabledModCount, modApiVersion);
+        }
+
+        internal void UpdateStatus(bool isValid, int? enabledModCount, string modApiVersion)
+        {
             if (isValid)
             {
                 _statusLabel.Text = "Game found. Mods load from the folder below.";
                 ManagerTheme.SetRole(_statusLabel, ThemeRole.Success);
-                _launchButton.Enabled = true;
-                _launchVanillaButton.Enabled = true;
+                _launchButton.Enabled = !_launchPreparationPending;
+                _launchVanillaButton.Enabled = !_launchPreparationPending;
                 _openGameFolderButton.Text = "Open game folder";
-                _modsCountLabel.Text = enabledModCount == 0
+                _modsCountLabel.Text = !enabledModCount.HasValue ? "Mod order unavailable."
+                    : enabledModCount == 0
                     ? "No mods active. Plain Sheltered will start."
                     : (enabledModCount == 1 ? "1 mod will load" : enabledModCount + " mods will load");
             }
@@ -711,6 +717,15 @@ namespace Manager.Views
                 _installCard.Description = isValid ? null : InstallHelp;
                 _root.ResumeLayout(true);
             }
+        }
+
+        private bool _launchPreparationPending;
+
+        internal void SetLaunchPreparationPending(bool pending)
+        {
+            _launchPreparationPending = pending;
+            _launchButton.Enabled = !pending && _settings.IsGamePathValid;
+            _launchVanillaButton.Enabled = _launchButton.Enabled;
         }
 
         /// <summary>

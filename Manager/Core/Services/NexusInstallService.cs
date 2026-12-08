@@ -3,6 +3,7 @@ using System.IO;
 using System.Collections.Generic;
 using System.Net;
 using System.Reflection;
+using System.Threading;
 using System.Web.Script.Serialization;
 using Manager.Core;
 using Manager.Core.Models;
@@ -49,23 +50,23 @@ namespace Manager.Core.Services
         private readonly IArchiveExtractor _archiveExtractor;
         private readonly Action<string, string> _downloadArchive;
 
-        // Archives a player drops on the manager come from anywhere, so extraction
-        // is bounded: a crafted zip cannot fill the disk.
-        private const int LocalMaximumEntries = 20000;
-        private const long LocalMaximumEntryBytes = 512L * 1024 * 1024;
-        private const long LocalMaximumExpandedBytes = 2L * 1024 * 1024 * 1024;
-        private readonly IArchiveExtractor _localArchiveExtractor;
+        // limit-justified: Bound disk usage from untrusted mod packages on both routes.
+        private const int MaximumEntries = 20000;
+        private const long MaximumEntryBytes = 512L * 1024 * 1024;
+        private const long MaximumExpandedBytes = 2L * 1024 * 1024 * 1024;
+        private static readonly object InstallSwapLock = new object();
+        private const string LocalSwapPrefix = "local-";
+        private const string PendingSwapFile = "pending-swap.json";
 
         public NexusInstallService()
             : this(null)
         {
         }
 
-        /// <param name="archiveExtractor">Replaces both extractors (for tests); null keeps the defaults, with dropped files bounded.</param>
+        /// <param name="archiveExtractor">Replaces the bounded extractor for tests.</param>
         internal NexusInstallService(IArchiveExtractor archiveExtractor, Action<string, string> downloadArchive = null)
         {
-            _archiveExtractor = archiveExtractor ?? new ZipArchiveExtractor();
-            _localArchiveExtractor = archiveExtractor ?? new ZipArchiveExtractor(LocalMaximumEntries, LocalMaximumEntryBytes, LocalMaximumExpandedBytes);
+            _archiveExtractor = archiveExtractor ?? new ZipArchiveExtractor(MaximumEntries, MaximumEntryBytes, MaximumExpandedBytes);
             _downloadArchive = downloadArchive ?? DownloadArchive;
         }
 
@@ -238,8 +239,10 @@ namespace Manager.Core.Services
             bool published = false;
             string verificationSummary = string.Empty;
 
+            Monitor.Enter(InstallSwapLock);
             try
             {
+                RecoverPendingLocalInstalls(modsPath);
                 bool replacesAlias = migration != null && targetContext != null &&
                     migration.MatchesAlias(targetContext.ExpectedLocalModId);
                 string replacementId = replacesAlias ? migration.PackageId : null;
@@ -256,9 +259,8 @@ namespace Manager.Core.Services
                     return null;
 
                 bool hadInstalledMod = Directory.Exists(targetPath);
-                bool migrating = replacesAlias || (hadInstalledMod &&
-                    ApiCompatibilityService.TargetsLegacyLine(new ModDiscoveryService((string)null).DiscoverMod(targetPath)));
-                if (!ApiCompatibilityService.ValidateNexusPackage(sourceModRoot, sourceAbout, migrating, out errorMessage))
+                bool migrating = replacesAlias || IsLegacyTarget(targetPath);
+                if (!ApiCompatibilityService.ValidateInstallPackage(sourceModRoot, sourceAbout, migrating, out errorMessage))
                 {
                     fileRejected = true;
                     return null;
@@ -296,6 +298,7 @@ namespace Manager.Core.Services
                 published = true;
                 if (replacesAlias)
                     new LoadOrderService().ReplaceModId(modsPath, targetContext.ExpectedLocalModId, sourceModId);
+                PruneModBackups(backupPath, sourceModId);
             }
             catch (Exception ex)
             {
@@ -306,12 +309,11 @@ namespace Manager.Core.Services
             }
             finally
             {
+                Monitor.Exit(InstallSwapLock);
                 TryDeleteDirectory(stagedPath);
                 TryDeleteDirectory(extractPath);
                 TryDeleteFile(archivePath);
             }
-
-            PruneModBackups(backupPath, sourceModId);
 
             var result = new NexusInstallResult();
             result.InstalledPath = targetPath;
@@ -323,11 +325,67 @@ namespace Manager.Core.Services
 
         private static void DownloadArchive(string url, string archivePath)
         {
-            using (var web = new WebClient())
+            Uri address;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out address) || address.Scheme != Uri.UriSchemeHttps)
+                throw new InvalidDataException("Nexus downloads require HTTPS.");
+
+            // limit-justified: Cap redirects as the framework would for automatic redirects.
+            const int maximumRedirects = 50;
+            for (int redirects = 0; redirects <= maximumRedirects; redirects++)
             {
-                web.Headers["User-Agent"] = AppVersionInfo.UserAgent;
-                web.DownloadFile(url, archivePath);
+                var request = (HttpWebRequest)WebRequest.Create(address);
+                request.UserAgent = AppVersionInfo.UserAgent;
+                request.AllowAutoRedirect = false;
+                using (var response = (HttpWebResponse)request.GetResponse())
+                {
+                    int status = (int)response.StatusCode;
+                    if (status >= 300 && status < 400)
+                    {
+                        Uri next;
+                        if (!Uri.TryCreate(address, response.Headers[HttpResponseHeader.Location], out next) ||
+                            next.Scheme != Uri.UriSchemeHttps)
+                            throw new InvalidDataException("Nexus download redirects require HTTPS.");
+                        address = next;
+                        continue;
+                    }
+
+                    // limit-justified: The compressed download also occupies disk space.
+                    if (response.ContentLength > MaximumExpandedBytes)
+                        throw DownloadSizeExceeded(response.ContentLength, MaximumExpandedBytes);
+
+                    using (Stream input = response.GetResponseStream())
+                    using (Stream output = File.Open(archivePath, FileMode.CreateNew, FileAccess.Write))
+                        CopyBoundedDownload(input, output, MaximumExpandedBytes);
+                    return;
+                }
             }
+            throw new InvalidDataException("The Nexus download exceeded the redirect limit.");
+        }
+
+        private static void CopyBoundedDownload(Stream input, Stream output, long maximumBytes)
+        {
+            byte[] buffer = new byte[81920];
+            long total = 0;
+            int count;
+            while ((count = input.Read(buffer, 0, buffer.Length)) != 0)
+            {
+                total += count;
+                if (total > maximumBytes)
+                    throw DownloadSizeExceeded(total, maximumBytes);
+                output.Write(buffer, 0, count);
+            }
+        }
+
+        private static InvalidDataException DownloadSizeExceeded(long bytes, long maximum)
+        {
+            return new InvalidDataException("Nexus download exceeds the compressed archive limit of " +
+                maximum + " bytes (received or declared " + bytes + " bytes).");
+        }
+
+        private static bool IsLegacyTarget(string targetPath)
+        {
+            return Directory.Exists(targetPath) &&
+                ApiCompatibilityService.TargetsLegacyLine(new ModDiscoveryService((string)null).DiscoverMod(targetPath));
         }
 
         private static bool TryFindMigrationTarget(string modsPath, NexusMigrationRegistry.Entry migration,
@@ -414,7 +472,7 @@ namespace Manager.Core.Services
                     if (!Directory.Exists(tempRoot))
                         Directory.CreateDirectory(tempRoot);
                     extractPath = Path.Combine(tempRoot, "extract_local_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", System.Globalization.CultureInfo.InvariantCulture) + "_" + Guid.NewGuid().ToString("N").Substring(0, 6));
-                    if (!_localArchiveExtractor.TryExtract(packagePath, extractPath, out errorMessage))
+                    if (!_archiveExtractor.TryExtract(packagePath, extractPath, out errorMessage))
                         return null;
                     sourceRoot = extractPath;
                 }
@@ -434,6 +492,7 @@ namespace Manager.Core.Services
                     return null;
                 }
 
+                RecoverPendingLocalInstalls(modsPath);
                 NexusInstallTargetContext targetContext = null;
                 string existingPath = FindInstalledModFolder(modsPath, modId);
                 if (existingPath != null)
@@ -451,46 +510,24 @@ namespace Manager.Core.Services
                 if (string.IsNullOrEmpty(folderName))
                     folderName = SanitizeFolderName(about.id);
                 string targetPath = ResolveTargetPath(modsPath, targetContext, folderName);
-                if (existingPath == null && Directory.Exists(targetPath))
+                string backupPath;
+                lock (InstallSwapLock)
                 {
-                    errorMessage = "A different mod already uses the folder name \"" + folderName + "\".";
-                    return null;
-                }
-                if (!ModPackageSafety.ValidateInstallTarget(modsPath, targetPath, modId, targetContext, out errorMessage))
-                    return null;
-
-                string backupPath = null;
-                bool movedToBackup = false;
-                try
-                {
-                    if (Directory.Exists(targetPath))
+                    RecoverPendingLocalInstalls(modsPath);
+                    if (existingPath == null && Directory.Exists(targetPath))
                     {
-                        string backupRoot = Path.Combine(modsPath, "_smm_backup");
-                        if (!Directory.Exists(backupRoot))
-                            Directory.CreateDirectory(backupRoot);
-                        backupPath = CreateUniqueBackupPath(backupRoot, folderName);
-                        Directory.Move(targetPath, backupPath);
-                        movedToBackup = true;
-                    }
-
-                    CopyDirectoryRecursive(modRoot, targetPath);
-                    PreserveRuntimeFiles(backupPath, targetPath);
-                    if (!VerifyCopiedFiles(modRoot, targetPath, out errorMessage))
-                    {
-                        errorMessage = "Install check failed: " + errorMessage;
-                        RestoreBackupAfterFailedInstall(targetPath, backupPath, movedToBackup, ref errorMessage);
+                        errorMessage = "A mod already uses the folder name \"" + folderName + "\". Refresh the mod list and try again.";
                         return null;
                     }
-                    WritePackageInventory(modRoot, targetPath);
+                    if (!ModPackageSafety.ValidateInstallTarget(modsPath, targetPath, modId, targetContext, out errorMessage))
+                        return null;
+                    bool migrating = IsLegacyTarget(targetPath);
+                    if (!ApiCompatibilityService.ValidateInstallPackage(modRoot, about, migrating, out errorMessage))
+                        return null;
+                    if (!PublishLocalPackage(modRoot, modsPath, targetPath, migrating, out backupPath, out errorMessage))
+                        return null;
+                    PruneModBackups(backupPath, modId);
                 }
-                catch (Exception ex)
-                {
-                    errorMessage = "Install failed: " + ex.Message;
-                    RestoreBackupAfterFailedInstall(targetPath, backupPath, movedToBackup, ref errorMessage);
-                    return null;
-                }
-
-                PruneModBackups(backupPath, modId);
                 installedModId = modId;
                 var result = new NexusInstallResult();
                 result.InstalledPath = targetPath;
@@ -499,10 +536,129 @@ namespace Manager.Core.Services
                 result.VerificationSummary = "About.json id=" + about.id + ", version=" + about.version + ", copied file set verified.";
                 return result;
             }
+            catch (Exception ex)
+            {
+                errorMessage = "Install failed: " + ex.Message;
+                return null;
+            }
             finally
             {
                 TryDeleteDirectory(extractPath);
             }
+        }
+
+        private static bool PublishLocalPackage(string source, string modsPath, string target, bool migrating,
+            out string backup, out string error)
+        {
+            backup = null;
+            error = null;
+            string stagingRoot = Path.Combine(modsPath, "_smm_staging");
+            string attempt = Path.Combine(stagingRoot, LocalSwapPrefix + Guid.NewGuid().ToString("N"));
+            string payload = Path.Combine(attempt, "payload");
+            bool preserveJournal = false;
+            try
+            {
+                EnsureOrdinaryDirectory(stagingRoot);
+                CopyDirectoryRecursive(source, payload);
+                bool replacing = Directory.Exists(target);
+                PreserveRuntimeFiles(replacing ? target : null, payload, migrating);
+                if (!VerifyCopiedFiles(source, payload, out error))
+                    return false;
+                WritePackageInventory(source, payload);
+
+                if (replacing)
+                {
+                    string backupRoot = Path.Combine(modsPath, "_smm_backup");
+                    EnsureOrdinaryDirectory(backupRoot);
+                    backup = CreateUniqueBackupPath(backupRoot, Path.GetFileName(target));
+                    // Record both rename destinations before the live directory can disappear.
+                    var names = new[] { Path.GetFileName(target), Path.GetFileName(backup) };
+                    AtomicFile.WriteAllText(Path.Combine(attempt, PendingSwapFile), new JavaScriptSerializer().Serialize(names));
+                    Directory.Move(target, backup);
+                    preserveJournal = true;
+                }
+
+                Directory.Move(payload, target);
+                preserveJournal = false;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "Install failed: " + ex.Message;
+                if (preserveJournal)
+                {
+                    try
+                    {
+                        Directory.Move(backup, target);
+                        preserveJournal = false;
+                    }
+                    catch (Exception restoreError)
+                    {
+                        error += " Previous mod is in " + backup + ". Recovery failed: " + restoreError.Message;
+                    }
+                }
+                return false;
+            }
+            finally
+            {
+                if (!preserveJournal)
+                    TryDeleteDirectory(attempt);
+            }
+        }
+
+        internal static bool RecoverPendingLocalInstalls(string modsPath)
+        {
+            if (string.IsNullOrEmpty(modsPath) || !Directory.Exists(modsPath))
+                return false;
+            lock (InstallSwapLock)
+            {
+                string stagingRoot = Path.Combine(modsPath, "_smm_staging");
+                if (!Directory.Exists(stagingRoot))
+                    return false;
+                EnsureOrdinaryDirectory(stagingRoot);
+                bool restored = false;
+                foreach (string attempt in Directory.GetDirectories(stagingRoot, LocalSwapPrefix + "*"))
+                {
+                    if ((File.GetAttributes(attempt) & FileAttributes.ReparsePoint) != 0)
+                        continue;
+                    string receipt = Path.Combine(attempt, PendingSwapFile);
+                    if (File.Exists(receipt))
+                    {
+                        string[] names = new JavaScriptSerializer().Deserialize<string[]>(File.ReadAllText(receipt));
+                        if (names == null || names.Length != 2 || !IsSwapFolderName(names[0]) || !IsSwapFolderName(names[1]) ||
+                            ModPackageSafety.IsReservedModFolderName(names[0]))
+                            throw new InvalidDataException("Invalid mod replacement receipt: " + receipt);
+
+                        string target = Path.Combine(modsPath, names[0]);
+                        string backupRoot = Path.Combine(modsPath, "_smm_backup");
+                        string backup = Path.Combine(backupRoot, names[1]);
+                        if (!Directory.Exists(target))
+                        {
+                            if (!Directory.Exists(backup))
+                                throw new DirectoryNotFoundException("Missing mod replacement backup: " + backup);
+                            EnsureOrdinaryDirectory(backupRoot);
+                            EnsureOrdinaryDirectory(backup);
+                            Directory.Move(backup, target);
+                            restored = true;
+                        }
+                    }
+                    TryDeleteDirectory(attempt);
+                }
+                return restored;
+            }
+        }
+
+        private static bool IsSwapFolderName(string name)
+        {
+            return !string.IsNullOrEmpty(name) && name != "." && name != ".." &&
+                name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && name.TrimEnd(' ', '.') == name;
+        }
+
+        private static void EnsureOrdinaryDirectory(string path)
+        {
+            Directory.CreateDirectory(path);
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Cannot use a linked mod staging or backup directory: " + path);
         }
 
         private static string FindInstalledModFolder(string modsPath, string modId)

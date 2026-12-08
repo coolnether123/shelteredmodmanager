@@ -5,6 +5,20 @@ namespace Manager.Core.Services
 {
     internal static class ModPackageSafety
     {
+        internal static bool TryGetWebsiteUri(string value, out Uri uri)
+        {
+            return Uri.TryCreate(value, UriKind.Absolute, out uri) &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+                !string.IsNullOrEmpty(uri.Host);
+        }
+
+        internal static void OpenWebsite(string value)
+        {
+            Uri uri;
+            if (TryGetWebsiteUri(value, out uri))
+                System.Diagnostics.Process.Start(uri.AbsoluteUri);
+        }
+
         internal static bool TryReadRequiredAbout(
             string modRoot,
             out global::Manager.ModTypes.ModAboutInfo about,

@@ -593,7 +593,7 @@ namespace Manager.Views
             if (string.IsNullOrEmpty(url))
                 return;
 
-            try { System.Diagnostics.Process.Start(url); }
+            try { ModPackageSafety.OpenWebsite(url); }
             catch { }
         }
 

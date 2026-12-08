@@ -105,7 +105,7 @@ namespace Manager.Core.Services
             return false;
         }
 
-        internal static bool ValidateNexusPackage(string root, ModTypes.ModAboutInfo about, bool migrating, out string error)
+        internal static bool ValidateInstallPackage(string root, ModTypes.ModAboutInfo about, bool migrating, out string error)
         {
             var mod = ModItem.FromAbout(about, root, null);
             var references = AssemblyVersionChecker.ScanModAssemblies(root);

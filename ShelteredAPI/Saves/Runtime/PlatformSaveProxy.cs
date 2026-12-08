@@ -35,7 +35,7 @@ namespace ShelteredAPI.Saves.Runtime
                 _inner.DoesSaveExist(type, out exists, out corrupted);
                 return;
             }
-            exists = entry != null && System.IO.File.Exists(DirectoryProvider.EntryPath(entry.scenarioId, entry.absoluteSlot));
+            exists = entry != null && System.IO.File.Exists(DirectoryProvider.EntryPath(entry.scenarioId, entry.absoluteSlot, false));
             corrupted = !exists;
         }
         public override void PlatformInit() => _inner.PlatformInit();

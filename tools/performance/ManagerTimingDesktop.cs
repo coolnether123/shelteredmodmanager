@@ -9,7 +9,7 @@ using System.Text;
 using System.Threading;
 using System.Windows.Automation;
 
-public sealed class ManagerTimingDesktop
+public sealed partial class ManagerTimingDesktop
 {
     private static readonly string[] FixtureActions =
     {
@@ -63,6 +63,10 @@ public sealed class ManagerTimingDesktop
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool CreateProcess(string executable, IntPtr commandLine, IntPtr processAttributes, IntPtr threadAttributes,
         bool inheritHandles, uint flags, IntPtr environment, string directory, ref StartupInfo startup, out ProcessInfo info);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateProcessW", ExactSpelling = true)]
+    private static extern bool CreateProcessWithArguments(string executable, StringBuilder commandLine,
+        IntPtr processAttributes, IntPtr threadAttributes, bool inheritHandles, uint flags, IntPtr environment,
+        string directory, ref StartupInfo startup, out ProcessInfo info);
     [DllImport("kernel32.dll")]
     private static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll", SetLastError = true)]

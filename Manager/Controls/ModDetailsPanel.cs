@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
@@ -54,6 +55,7 @@ namespace Manager.Controls
         private Label _placeholderLabel;
 
         private ModItem _currentMod;
+        private IList<ModItem> _dependencyMods;
         private string _installedModApiVersion;
         private bool _showNexusActionButtons = false;
 
@@ -305,11 +307,8 @@ namespace Manager.Controls
 
         private void WebsiteLink_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
-            if (_currentMod != null && !string.IsNullOrEmpty(_currentMod.Website))
-            {
-                if (WebsiteClicked != null)
-                    WebsiteClicked(this, _currentMod.Website);
-            }
+            if (_currentMod != null)
+                RaiseWebsiteClicked(_currentMod.Website);
         }
 
         private void NexusLink_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
@@ -323,8 +322,14 @@ namespace Manager.Controls
                 url = "https://www.nexusmods.com/" + _currentMod.NexusGameDomain + "/mods/" + _currentMod.NexusModId;
             }
 
-            if (!string.IsNullOrEmpty(url) && WebsiteClicked != null)
-                WebsiteClicked(this, url);
+            RaiseWebsiteClicked(url);
+        }
+
+        private void RaiseWebsiteClicked(string url)
+        {
+            Uri uri;
+            if (WebsiteClicked != null && ModPackageSafety.TryGetWebsiteUri(url, out uri))
+                WebsiteClicked(this, uri.AbsoluteUri);
         }
 
         private void NexusUpdateButton_Click(object sender, EventArgs e)
@@ -400,25 +405,7 @@ namespace Manager.Controls
                 _authorsLabel.Text = "Author unknown";
             }
             
-            _idLabel.Text = "ID: " + mod.Id;
-
-            // Dependencies
-            if (mod.DependsOn != null && mod.DependsOn.Length > 0)
-            {
-                string[] names = new string[mod.DependsOn.Length];
-                for (int i = 0; i < names.Length; i++)
-                {
-                    string dependency = mod.DependsOn[i] ?? string.Empty;
-                    names[i] = LoadOrderService.IsBundledDependency(dependency.Trim())
-                        ? "Harmony (included with SMM)"
-                        : dependency;
-                }
-                _dependsOnValue.Text = string.Join(", ", names);
-            }
-            else
-            {
-                _dependsOnValue.Text = "None";
-            }
+            UpdateDependencies(mod);
 
             // Compatibility
             UpdateModApiStatus(mod);
@@ -523,6 +510,9 @@ namespace Manager.Controls
 
         private void UpdateNexusStatus(ModItem mod)
         {
+            _idLabel.Text = "ID: " + mod.Id + (mod.HasNexusReference
+                ? "  |  Nexus: " + mod.NexusGameDomain + "/" + mod.NexusModId
+                : string.Empty);
             _nexusLink.Text = mod.RequiresSmm2Update ? "Find update" : "Open Nexus page";
             _nexusLink.Visible = false;
             _nexusUpdateButton.Visible = false;
@@ -584,7 +574,7 @@ namespace Manager.Controls
                 return;
             }
 
-            _nexusStatusLabel.Text = "Nexus: Linked (" + mod.NexusGameDomain + "/" + mod.NexusModId + ")";
+            _nexusStatusLabel.Text = "Linked to Nexus Mods";
             _nexusStatusLabel.ForeColor = ManagerTheme.Current.TextMuted;
         }
 
@@ -677,12 +667,52 @@ namespace Manager.Controls
             LayoutDetailContent();
         }
 
+        internal void ShowMod(ModItem mod, IList<ModItem> dependencyMods)
+        {
+            _dependencyMods = dependencyMods;
+            ShowMod(mod);
+        }
+
+        private void UpdateDependencies(ModItem mod)
+        {
+            if (mod.DependsOn == null || mod.DependsOn.Length == 0)
+            {
+                _dependsOnValue.Text = "None";
+                return;
+            }
+
+            string[] names = new string[mod.DependsOn.Length];
+            for (int i = 0; i < names.Length; i++)
+            {
+                string rule = (mod.DependsOn[i] ?? string.Empty).Trim();
+                string id = LoadOrderService.RuleId(rule);
+                names[i] = rule;
+                if (_showTechnicalDetails)
+                    continue;
+                if (LoadOrderService.IsBundledDependency(id))
+                    names[i] = "Harmony (included with SMM)";
+                else if (_dependencyMods != null && id != null)
+                {
+                    foreach (ModItem candidate in _dependencyMods)
+                    {
+                        if (!string.Equals(candidate.Id, id, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        string requirement = rule.Substring(id.Length).Trim();
+                        names[i] = (candidate.DisplayName + " " + requirement).TrimEnd();
+                        break;
+                    }
+                }
+            }
+            _dependsOnValue.Text = string.Join(", ", names);
+        }
+
         private static bool ShouldShowWebsiteLink(ModItem mod)
         {
-            if (mod == null || string.IsNullOrEmpty(mod.Website))
+            Uri uri;
+            if (mod == null || !ModPackageSafety.TryGetWebsiteUri(mod.Website, out uri))
                 return false;
 
-            string website = NormalizeUrl(mod.Website);
+            string website = NormalizeUrl(uri.AbsoluteUri);
             string nexus = NormalizeUrl(mod.NexusPageUrl);
             if (!string.IsNullOrEmpty(website) && !string.IsNullOrEmpty(nexus) && string.Equals(website, nexus, StringComparison.OrdinalIgnoreCase))
                 return false;
@@ -718,7 +748,11 @@ namespace Manager.Controls
             {
                 _showTechnicalDetails = value;
                 if (!_placeholderShown)
+                {
                     _idLabel.Visible = value;
+                    if (_currentMod != null)
+                        UpdateDependencies(_currentMod);
+                }
                 LayoutDetailContent();
             }
         }

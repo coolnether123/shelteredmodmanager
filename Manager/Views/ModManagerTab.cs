@@ -297,7 +297,7 @@ namespace Manager.Views
         {
             _modList.SelectionChanged += delegate(object sender, ModItem mod)
             {
-                _detailsPanel.ShowMod(mod);
+                _detailsPanel.ShowMod(mod, _allMods);
             };
             _modList.ToggleRequested += ModList_ToggleRequested;
             _modList.MoveRequested += ModList_MoveRequested;
@@ -335,7 +335,7 @@ namespace Manager.Views
 
         private void DetailsPanel_WebsiteClicked(object sender, string url)
         {
-            try { System.Diagnostics.Process.Start(url); }
+            try { ModPackageSafety.OpenWebsite(url); }
             catch { }
         }
 
@@ -1666,7 +1666,7 @@ namespace Manager.Views
 
             var selected = _modList.SelectedMod;
             if (selected != null)
-                _detailsPanel.ShowMod(selected);
+                _detailsPanel.ShowMod(selected, _allMods);
             UpdateProblemBanner();
         }
 

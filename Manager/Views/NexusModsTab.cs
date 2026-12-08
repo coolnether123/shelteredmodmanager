@@ -1008,9 +1008,9 @@ namespace Manager.Views
             }
 
             if (item.LocalMod != null)
-                _detailsPanel.ShowMod(BuildDetailsModFromInstalled(item.LocalMod));
+                _detailsPanel.ShowMod(BuildDetailsModFromInstalled(item.LocalMod), _installedMods);
             else
-                _detailsPanel.ShowMod(BuildDetailsModFromRemote(item.RemoteMod));
+                _detailsPanel.ShowMod(BuildDetailsModFromRemote(item.RemoteMod), _installedMods);
 
             UpdateActionButtons();
         }
@@ -2212,10 +2212,7 @@ namespace Manager.Views
 
         private void OpenPageButton_Click(object sender, EventArgs e)
         {
-            string url = GetSelectedPageUrl();
-            if (string.IsNullOrEmpty(url))
-                return;
-            try { System.Diagnostics.Process.Start(url); }
+            try { ModPackageSafety.OpenWebsite(GetSelectedPageUrl()); }
             catch { }
         }
 
@@ -2267,11 +2264,7 @@ namespace Manager.Views
 
         private void DetailsPanel_WebsiteClicked(object sender, string url)
         {
-            try
-            {
-                if (!string.IsNullOrEmpty(url))
-                    System.Diagnostics.Process.Start(url);
-            }
+            try { ModPackageSafety.OpenWebsite(url); }
             catch { }
         }
 
@@ -2280,7 +2273,8 @@ namespace Manager.Views
             var item = GetSelectedItem();
             var remote = GetSelectedRemoteMod();
             string url = GetSelectedPageUrl();
-            _openPageButton.Enabled = !string.IsNullOrEmpty(url);
+            Uri page;
+            _openPageButton.Enabled = ModPackageSafety.TryGetWebsiteUri(url, out page);
 
             bool nexusOn = _settings != null && _settings.EnableNexusIntegration;
             bool batchRunning = IsBatchRunning;
