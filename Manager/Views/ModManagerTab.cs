@@ -349,16 +349,25 @@ namespace Manager.Views
             RefreshMods(true);
         }
 
-        private void RefreshMods(bool rediscover)
+        internal int? RefreshModsAndCountEnabled()
         {
-            try { RefreshModsCore(rediscover); }
-            catch (Exception ex) { ShowAction(NoticeKind.Error, ex.Message, null, null); }
+            return RefreshMods(true);
         }
 
-        private void RefreshModsCore(bool rediscover)
+        private int? RefreshMods(bool rediscover)
+        {
+            try { return RefreshModsCore(rediscover); }
+            catch (Exception ex)
+            {
+                ShowAction(NoticeKind.Error, ex.Message, null, null);
+                return null;
+            }
+        }
+
+        private int? RefreshModsCore(bool rediscover)
         {
             if (_settings == null || !_settings.IsModsPathValid || _discoveryService == null)
-                return;
+                return null;
 
             if (rediscover)
             {
@@ -433,6 +442,7 @@ namespace Manager.Views
             UpdateProfileButton();
             if (rediscover)
                 RefreshNexusStatusAsync();
+            return enabled.Count;
         }
 
         /// <summary>A mod is new when its folder was created after the previous session.</summary>

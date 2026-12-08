@@ -799,8 +799,7 @@ namespace Manager
             _settings.LastSessionUtc = DateTime.UtcNow;
 
             // Refresh mod state at startup (includes background Nexus sync when enabled).
-            _modManagerTab.RefreshMods();
-            UpdateStatusCounts();
+            UpdateStatusCounts(_modManagerTab.RefreshModsAndCountEnabled());
 
             // On boot always run Nexus checks for manager updates and latest feed when enabled.
             if (_settings.EnableNexusIntegration)
@@ -913,8 +912,7 @@ namespace Manager
             // Installation changes local versions immediately; bypass Nexus cooldown cache.
             _modManagerTab.InvalidateNexusCache();
             // Re-discover local mods so installed/update status reflects the new install immediately.
-            _modManagerTab.RefreshMods();
-            UpdateStatusCounts();
+            UpdateStatusCounts(_modManagerTab.RefreshModsAndCountEnabled());
             _nexusTab.RefreshLatestModsAsync(true);
         }
 
@@ -1042,8 +1040,7 @@ namespace Manager
                 
                 if (_settings.IsModsPathValid)
                 {
-                    _modManagerTab.RefreshMods();
-                    UpdateStatusCounts();
+                    UpdateStatusCounts(_modManagerTab.RefreshModsAndCountEnabled());
                 }
             }
         }
@@ -2434,14 +2431,21 @@ namespace Manager
             _settings.AutoCondenseSaves = _settingsService.LoadAutoCondensePreference();
         }
 
-        private void UpdateStatusCounts()
+        private void UpdateStatusCounts(int? refreshedEnabledCount = null)
         {
             if (_settings.IsModsPathValid)
             {
-                // Only count mods that are both in load order AND discovered on disk
-                var allMods = _discoveryService.DiscoverMods(_settings.ModsPath);
-                var enabledMods = _orderService.GetEnabledMods(allMods, _settings.ModsPath);
-                int count = enabledMods.Count;
+                int count;
+                if (refreshedEnabledCount.HasValue)
+                {
+                    count = refreshedEnabledCount.Value;
+                }
+                else
+                {
+                    // Only count mods that are both in load order and discovered on disk.
+                    var allMods = _discoveryService.DiscoverMods(_settings.ModsPath);
+                    count = _orderService.GetEnabledMods(allMods, _settings.ModsPath).Count;
+                }
 
                 string apiVersion = FormatInstalledApiVersions(_settings);
 
