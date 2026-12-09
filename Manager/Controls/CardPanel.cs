@@ -18,6 +18,7 @@ namespace Manager.Controls
 
         public CardPanel(string title, string description)
         {
+            SuspendLayout();
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             ColumnCount = 1;
             ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
@@ -48,8 +49,9 @@ namespace Manager.Controls
             Title = title;
             ManagerTheme.SetRole(_title, ThemeRole.Accent);
             ManagerTheme.SetRole(_description, ThemeRole.Muted);
-            AddRow(_title, false);
-            AddRow(_description, false);
+            AddRow(_title);
+            AddRow(_description);
+            ResumeLayout(false);
         }
 
         public string Title
@@ -80,9 +82,16 @@ namespace Manager.Controls
             get { return _fillsHeight; }
             set
             {
+                if (_fillsHeight == value)
+                    return;
+
+                SuspendLayout();
                 _fillsHeight = value;
                 AutoSize = !value;
-                UpdateRowStyles();
+                int last = RowStyles.Count - 1;
+                if (last >= 2)
+                    RowStyles[last] = BodyRowStyle(value);
+                ResumeLayout(true);
             }
         }
 
@@ -90,29 +99,25 @@ namespace Manager.Controls
         {
             if (control.Dock == DockStyle.None && control.Anchor == (AnchorStyles.Top | AnchorStyles.Left))
                 control.Dock = DockStyle.Fill;
-            AddRow(control, true);
+            AddRow(control);
             return control;
         }
 
-        private void AddRow(Control control, bool body)
+        private void AddRow(Control control)
         {
             int row = RowCount;
+            SuspendLayout();
+            if (_fillsHeight && row > 2)
+                RowStyles[row - 1] = BodyRowStyle(false);
             RowCount = row + 1;
-            RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            RowStyles.Add(BodyRowStyle(_fillsHeight && row >= 2));
             Controls.Add(control, 0, row);
-            if (body)
-                UpdateRowStyles();
+            ResumeLayout(true);
         }
 
-        private void UpdateRowStyles()
+        private static RowStyle BodyRowStyle(bool fillsHeight)
         {
-            for (int i = 0; i < RowStyles.Count; i++)
-            {
-                bool last = i == RowStyles.Count - 1 && i >= 2;
-                RowStyles[i] = last && _fillsHeight
-                    ? new RowStyle(SizeType.Percent, 100f)
-                    : new RowStyle(SizeType.AutoSize);
-            }
+            return fillsHeight ? new RowStyle(SizeType.Percent, 100f) : new RowStyle(SizeType.AutoSize);
         }
 
         protected override void OnPaint(PaintEventArgs e)

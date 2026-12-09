@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
@@ -98,6 +99,13 @@ namespace Manager.Views
             UpdateFromSettings();
         }
 
+        internal void InitializeForStartup(AppSettings settings)
+        {
+            _settings = settings;
+            _launchPreparationPending = true;
+            UpdateFromSettings(updateStatus: false);
+        }
+
         private void InitializeComponent()
         {
             this.SuspendLayout();
@@ -114,6 +122,7 @@ namespace Manager.Views
                 Margin = new Padding(0),
                 Padding = new Padding(0)
             };
+            root.SuspendLayout();
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -121,6 +130,7 @@ namespace Manager.Views
 
             // Installation card: game executable, derived mods folder, and folder shortcuts.
             CardPanel install = new CardPanel("Sheltered installation", InstallHelp);
+            install.SuspendLayout();
             install.Dock = DockStyle.Fill;
 
             _gamePathTextBox = UiFactory.TextField();
@@ -160,6 +170,7 @@ namespace Manager.Views
 
             // Play card: launch actions and auto-load choice.
             CardPanel play = new CardPanel("Play", null);
+            play.SuspendLayout();
             play.Dock = DockStyle.Fill;
             play.Margin = new Padding(0, 0, 0, 12);
             _launchButton = UiFactory.Button("Launch Sheltered (modded)", ActionButtonKind.Primary, null);
@@ -185,8 +196,10 @@ namespace Manager.Views
                 Margin = new Padding(12, 0, 0, 0),
                 Anchor = AnchorStyles.Left | AnchorStyles.Right
             };
+            launchInfo.SuspendLayout();
             launchInfo.Controls.Add(_modsCountLabel, 0, 0);
             launchInfo.Controls.Add(_modApiVersionLabel, 0, 1);
+            launchInfo.ResumeLayout(false);
             _launchButton.Margin = new Padding(0, 0, 8, 0);
             _launchVanillaButton.Margin = new Padding(0);
             TableLayoutPanel launchRow = new TableLayoutPanel
@@ -197,6 +210,7 @@ namespace Manager.Views
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Dock = DockStyle.Top
             };
+            launchRow.SuspendLayout();
             launchRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             launchRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             launchRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
@@ -204,6 +218,7 @@ namespace Manager.Views
             launchRow.Controls.Add(_launchVanillaButton, 1, 0);
             launchRow.Controls.Add(launchInfo, 2, 0);
             launchRow.Margin = new Padding(0, 0, 0, 10);
+            launchRow.ResumeLayout(false);
             play.AddBody(launchRow);
 
             Label autoLoadLabel = UiFactory.Text("Auto-load on start", ThemeRole.Default, 9f, false);
@@ -230,6 +245,7 @@ namespace Manager.Views
                 Dock = DockStyle.Top,
                 Margin = new Padding(0)
             };
+            autoLoadRow.SuspendLayout();
             autoLoadRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             autoLoadRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             autoLoadRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -237,10 +253,12 @@ namespace Manager.Views
             autoLoadRow.Controls.Add(autoLoadLabel, 0, 0);
             autoLoadRow.Controls.Add(_autoLoadComboBox, 1, 0);
             autoLoadRow.Controls.Add(_refreshSavesButton, 2, 0);
+            autoLoadRow.ResumeLayout(false);
             play.AddBody(autoLoadRow);
 
             // Activity log card fills the remaining height.
             CardPanel log = new CardPanel(null, null);
+            log.SuspendLayout();
             log.FillsHeight = true;
             log.Dock = DockStyle.Fill;
             log.Margin = new Padding(0);
@@ -252,6 +270,7 @@ namespace Manager.Views
                 Dock = DockStyle.Top,
                 Margin = new Padding(0, 0, 0, 10)
             };
+            logHeader.SuspendLayout();
             logHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             logHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             logHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -274,6 +293,7 @@ namespace Manager.Views
             logHeader.Controls.Add(logTitle, 0, 0);
             logHeader.Controls.Add(_loadGameLogButton, 1, 0);
             logHeader.Controls.Add(_clearLogButton, 2, 0);
+            logHeader.ResumeLayout(false);
             log.AddBody(logHeader);
 
             _logTextBox = new RichTextBox
@@ -297,6 +317,8 @@ namespace Manager.Views
             install.Margin = new Padding(0, 0, 0, 12);
             log.TabIndex = 2;
             _root = root;
+            install.TabIndex = 0;
+            play.TabIndex = 1;
             _installCard = install;
             _playCard = play;
 
@@ -312,6 +334,10 @@ namespace Manager.Views
                 root.Height = Math.Max(host.ClientSize.Height, MinimumPageHeight);
             };
             this.Controls.Add(host);
+            log.ResumeLayout(false);
+            play.ResumeLayout(false);
+            install.ResumeLayout(false);
+            root.ResumeLayout(false);
             this.ResumeLayout();
         }
 
@@ -328,6 +354,7 @@ namespace Manager.Views
                 Dock = DockStyle.Top,
                 Margin = new Padding(0)
             };
+            row.SuspendLayout();
             if (leading != null)
             {
                 row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -340,6 +367,7 @@ namespace Manager.Views
                 row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
                 row.Controls.Add(trailing[i], first + 1 + i, 0);
             }
+            row.ResumeLayout(false);
             return row;
         }
 
@@ -355,8 +383,11 @@ namespace Manager.Views
             _clearLogButton.Click += ClearLogButton_Click;
             _loadGameLogButton.Click += LoadGameLogButton_Click;
             _autoLoadComboBox.SelectedIndexChanged += AutoLoadComboBox_SelectedIndexChanged;
-            _refreshSavesButton.Click += (s, e) => RefreshSavesList();
-            this.Load += GameSetupTab_Load;
+            _refreshSavesButton.Click += delegate
+            {
+                using (ManagerTiming.Action("Refresh saves"))
+                    RefreshSavesList();
+            };
         }
 
         private void AutoLoadComboBox_SelectedIndexChanged(object sender, EventArgs e)
@@ -407,7 +438,9 @@ namespace Manager.Views
                 if (currentSelection == AUTO_LOAD_NEW_SAVE) selectIndex = newSaveIndex;
 
                 var discovery = new Manager.Core.Services.SaveDiscoveryService();
-                var saves = discovery.DiscoverSaves(_settings.GamePath);
+                List<SaveSlotInfo> saves;
+                using (ManagerTiming.Phase("scan saves"))
+                    saves = discovery.DiscoverSaves(_settings.GamePath);
                 foreach (var save in saves)
                 {
                     var item = new SaveSlotItem { Slot = save.AbsoluteSlot, Description = save.ToString() };
@@ -427,11 +460,6 @@ namespace Manager.Views
             }
         }
 
-        private void GameSetupTab_Load(object sender, EventArgs e)
-        {
-            RefreshSavesList();
-        }
-
         private void LoadGameLogButton_Click(object sender, EventArgs e)
         {
             if (ViewGameLogRequested != null)
@@ -440,7 +468,10 @@ namespace Manager.Views
 
         private void ClearLogButton_Click(object sender, EventArgs e)
         {
-            _logTextBox.Clear();
+            using (ManagerTiming.Action("Clear"))
+            {
+                _logTextBox.Clear();
+            }
         }
 
         /// <summary>
@@ -636,6 +667,11 @@ namespace Manager.Views
 
         public void UpdateFromSettings()
         {
+            UpdateFromSettings(updateStatus: true);
+        }
+
+        private void UpdateFromSettings(bool updateStatus)
+        {
             if (_settings == null) return;
 
             _isUpdating = true;
@@ -656,9 +692,11 @@ namespace Manager.Views
                 _isUpdating = false;
             }
 
-            UpdateStatus(_settings.IsGamePathValid);
+            bool gameFound = _settings.IsGamePathValid;
+            if (updateStatus)
+                UpdateStatus(gameFound);
 
-            if (_settings.IsGamePathValid && _settings.GamePath != _lastLoggedPath)
+            if (gameFound && _settings.GamePath != _lastLoggedPath)
             {
                 Log("Loaded configuration - game found");
                 _lastLoggedPath = _settings.GamePath;
@@ -676,6 +714,24 @@ namespace Manager.Views
         }
 
         internal void UpdateStatus(bool isValid, int? enabledModCount, string modApiVersion)
+        {
+            // A status update changes several labels in the same auto-sizing cards.
+            _root.SuspendLayout();
+            _installCard.SuspendLayout();
+            _playCard.SuspendLayout();
+            try
+            {
+                ApplyStatus(isValid, enabledModCount, modApiVersion);
+            }
+            finally
+            {
+                _playCard.ResumeLayout(true);
+                _installCard.ResumeLayout(true);
+                _root.ResumeLayout(true);
+            }
+        }
+
+        private void ApplyStatus(bool isValid, int? enabledModCount, string modApiVersion)
         {
             if (isValid)
             {
@@ -707,15 +763,14 @@ namespace Manager.Views
             _toolTip.SetToolTip(_modsCountLabel, "Mod loader: " + (modApiVersion ?? "unknown"));
 
             // Once the game is found, Play leads and the setup instructions step aside.
-            if (_root != null)
+            int playRow = isValid ? 0 : 1;
+            if (_root.GetRow(_playCard) != playRow)
             {
-                _root.SuspendLayout();
-                _root.SetRow(_playCard, isValid ? 0 : 1);
+                _root.SetRow(_playCard, playRow);
                 _root.SetRow(_installCard, isValid ? 1 : 0);
                 _playCard.TabIndex = isValid ? 0 : 1;
                 _installCard.TabIndex = isValid ? 1 : 0;
                 _installCard.Description = isValid ? null : InstallHelp;
-                _root.ResumeLayout(true);
             }
         }
 

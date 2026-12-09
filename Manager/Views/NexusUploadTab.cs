@@ -66,16 +66,26 @@ namespace Manager.Views
 
         public event NexusActivityHandler NexusActivity;
 
-        public NexusUploadTab()
+        protected override void OnLoad(EventArgs e)
         {
-            InitializeComponent();
-            WireEvents();
+            if (_statusLabel == null)
+            {
+                InitializeComponent();
+                WireEvents();
+                ApplyTheme(_isDark);
+                RefreshStatus();
+                RebuildAuthorFilter();
+                RefreshLocalList();
+            }
+            base.OnLoad(e);
         }
 
         public void Initialize(NexusModsService nexusService, AppSettings settings)
         {
             _nexusService = nexusService;
             _settings = settings;
+            if (_statusLabel == null)
+                return;
             RefreshStatus();
             RebuildAuthorFilter();
             RefreshLocalList();
@@ -84,7 +94,8 @@ namespace Manager.Views
         public void SetAccountStatus(NexusAccountStatus status)
         {
             _accountStatus = status;
-            RefreshStatus();
+            if (_statusLabel != null)
+                RefreshStatus();
         }
 
         public void UpdateInstalledMods(List<ModItem> mods)
@@ -97,13 +108,18 @@ namespace Manager.Views
                         _installedMods.Add(mods[i]);
             }
 
-            RebuildAuthorFilter();
-            RefreshLocalList();
+            if (_statusLabel != null)
+            {
+                RebuildAuthorFilter();
+                RefreshLocalList();
+            }
         }
 
         public void ApplyTheme(bool isDark)
         {
             _isDark = isDark;
+            if (_stagePanel == null)
+                return;
             BackColor = isDark ? ManagerTheme.Current.Window : SystemColors.Control;
             ForeColor = isDark ? Color.White : SystemColors.ControlText;
             _stagePanel.BackColor = BackColor;

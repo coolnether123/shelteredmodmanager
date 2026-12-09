@@ -53,13 +53,19 @@ namespace Manager.Views
 
         public AboutTab()
         {
-            InitializeComponent();
+            Padding = new Padding(16, 14, 16, 12);
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            if (_titleLabel == null)
+                InitializeComponent();
+            base.OnLoad(e);
         }
 
         private void InitializeComponent()
         {
             this.SuspendLayout();
-            this.Padding = new Padding(16, 14, 16, 12);
             this.Font = ManagerTheme.UiFont(9f);
 
             TableLayoutPanel root = new TableLayoutPanel
@@ -209,6 +215,8 @@ namespace Manager.Views
             ThemePalette palette = ManagerTheme.Current;
             ManagerTheme.Apply(this);
             this.BackColor = palette.Window;
+            if (_descriptionBox == null)
+                return;
             _descriptionBox.BackColor = palette.Surface;
             _descriptionBox.ForeColor = palette.Text;
             _creditsBox.BackColor = palette.Surface;

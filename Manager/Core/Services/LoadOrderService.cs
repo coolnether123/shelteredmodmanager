@@ -107,7 +107,11 @@ namespace Manager.Core.Services
         /// </summary>
         public List<ModItem> GetEnabledMods(IEnumerable<ModItem> allMods, string modsPath)
         {
-            var order = ReadOrder(modsPath);
+            return GetEnabledMods(allMods, ReadOrder(modsPath));
+        }
+
+        internal List<ModItem> GetEnabledMods(IEnumerable<ModItem> allMods, string[] order)
+        {
             var orderSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var id in order)
                 orderSet.Add(id);
@@ -146,7 +150,11 @@ namespace Manager.Core.Services
         /// </summary>
         public List<ModItem> GetDisabledMods(IEnumerable<ModItem> allMods, string modsPath)
         {
-            var order = ReadOrder(modsPath);
+            return GetDisabledMods(allMods, ReadOrder(modsPath));
+        }
+
+        internal List<ModItem> GetDisabledMods(IEnumerable<ModItem> allMods, string[] order)
+        {
             var orderSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var id in order)
                 orderSet.Add(id);
@@ -300,8 +308,12 @@ namespace Manager.Core.Services
         /// </summary>
         public LoadOrderValidation ValidateOrder(IEnumerable<ModItem> enabledMods, string modsPath, bool skipHarmony)
         {
+            return ValidateOrder(enabledMods, ReadOrder(modsPath), skipHarmony);
+        }
+
+        internal LoadOrderValidation ValidateOrder(IEnumerable<ModItem> enabledMods, string[] order, bool skipHarmony)
+        {
             var validation = new LoadOrderValidation();
-            var order = ReadOrder(modsPath);
             
             try
             {

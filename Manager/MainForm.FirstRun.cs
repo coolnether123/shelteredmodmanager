@@ -2,9 +2,11 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Manager.Core.Services;
 using Smm.FirstRun;
+using Microsoft.Win32.SafeHandles;
 
 namespace Manager
 {
@@ -167,7 +169,63 @@ namespace Manager
 
         private static bool IsShelteredRunning()
         {
-            return IsProcessRunning("Sheltered") || IsProcessRunning("ShelteredWindows64_EOS");
+            using (ManagerTiming.Phase("check for running game"))
+            {
+                bool? running = FindRunningSheltered();
+                return running ?? (IsProcessRunning("Sheltered") || IsProcessRunning("ShelteredWindows64_EOS"));
+            }
         }
+
+        private static bool? FindRunningSheltered()
+        {
+            const uint snapshotProcesses = 0x00000002;
+            const int noMoreFiles = 18;
+            using (SafeFileHandle snapshot = CreateToolhelp32Snapshot(snapshotProcesses, 0))
+            {
+                if (snapshot.IsInvalid)
+                    return null;
+
+                var entry = new ProcessEntry { Size = (uint)Marshal.SizeOf(typeof(ProcessEntry)) };
+                if (Process32FirstW(snapshot, ref entry))
+                {
+                    do
+                    {
+                        // The snapshot covers both store executables in one process enumeration.
+                        string name = Path.GetFileNameWithoutExtension(entry.Executable);
+                        if (string.Equals(name, "Sheltered", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(name, "ShelteredWindows64_EOS", StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    }
+                    while (Process32NextW(snapshot, ref entry));
+                }
+
+                return Marshal.GetLastWin32Error() == noMoreFiles ? (bool?)false : null;
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct ProcessEntry
+        {
+            public uint Size;
+            public uint Usage;
+            public uint ProcessId;
+            public UIntPtr DefaultHeapId;
+            public uint ModuleId;
+            public uint ThreadCount;
+            public uint ParentProcessId;
+            public int BasePriority;
+            public uint Flags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+            public string Executable;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern SafeFileHandle CreateToolhelp32Snapshot(uint flags, uint processId);
+
+        [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+        private static extern bool Process32FirstW(SafeFileHandle snapshot, ref ProcessEntry entry);
+
+        [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+        private static extern bool Process32NextW(SafeFileHandle snapshot, ref ProcessEntry entry);
     }
 }

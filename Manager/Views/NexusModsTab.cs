@@ -122,17 +122,66 @@ namespace Manager.Views
         /// <summary>Raised when an Update all or list install queue has finished.</summary>
         public event EventHandler BatchInstallFinished;
 
-        public NexusModsTab()
+        private bool _isDarkMode;
+        private bool _developerMode;
+        private string _pendingHeaderError;
+
+        public NexusModsTab() : this(false) { }
+
+        internal NexusModsTab(bool deferView)
         {
-            InitializeComponent();
-            WireEvents();
+            Padding = new Padding(16, 14, 16, 12);
+            Name = "NexusModsTab";
+            // Startup requests can finish before the browser is visited.
+            _feedStatusLabel = new Label { Visible = false, UseMnemonic = false };
+            _managerStatusLabel = UiFactory.Text(string.Empty, ThemeRole.Muted, 9f, false);
+            _refreshButton = UiFactory.Button("Refresh", ActionButtonKind.Secondary, null);
+            _checkManagerButton = UiFactory.Button("Check SMM update", ActionButtonKind.Quiet, null);
+            if (!deferView)
+            {
+                InitializeComponent();
+                WireEvents();
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _primaryList == null)
+            {
+                _feedStatusLabel.Dispose();
+                _managerStatusLabel.Dispose();
+                _refreshButton.Dispose();
+                _checkManagerButton.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            if (_primaryList == null)
+            {
+                InitializeComponent();
+                WireEvents();
+                _detailsPanel.ShowTechnicalDetails = _developerMode;
+                _detailsPanel.InstalledModApiVersion = _settings != null ? _settings.InstalledModApiVersion : null;
+                string error = _pendingHeaderError;
+                ApplyTheme(_isDarkMode);
+                RefreshHeaderText(error);
+                RebuildPrimaryList();
+            }
+            base.OnLoad(e);
         }
 
         /// <summary>Developer mode shows technical details such as mod IDs.</summary>
         public bool DeveloperMode
         {
-            get { return _detailsPanel.ShowTechnicalDetails; }
-            set { _detailsPanel.ShowTechnicalDetails = value; }
+            get { return _developerMode; }
+            set
+            {
+                _developerMode = value;
+                if (_detailsPanel != null)
+                    _detailsPanel.ShowTechnicalDetails = value;
+            }
         }
 
         public void Initialize(NexusModsService nexusService, AppSettings settings, string managerVersion)
@@ -140,7 +189,8 @@ namespace Manager.Views
             _nexusService = nexusService;
             _settings = settings;
             _managerVersion = managerVersion ?? string.Empty;
-            _detailsPanel.InstalledModApiVersion = _settings != null ? _settings.InstalledModApiVersion : null;
+            if (_detailsPanel != null)
+                _detailsPanel.InstalledModApiVersion = _settings != null ? _settings.InstalledModApiVersion : null;
             RefreshHeaderText();
             RebuildPrimaryList();
             UpdateActionButtons();
@@ -313,7 +363,6 @@ namespace Manager.Views
         private void InitializeComponent()
         {
             SuspendLayout();
-            Padding = new Padding(16, 14, 16, 12);
             Font = ManagerTheme.UiFont(9f);
             _toolTip = new ToolTip { AutoPopDelay = 12000, InitialDelay = 400, ShowAlways = true };
 
@@ -403,11 +452,9 @@ namespace Manager.Views
                 Height = 30
             };
             _searchBox.SetFieldName("Filter Nexus mods");
-            _refreshButton = UiFactory.Button("Refresh", ActionButtonKind.Secondary, null);
             _refreshButton.Margin = new Padding(0, 0, 6, 0);
             _refreshButton.Anchor = AnchorStyles.Right;
             _toolTip.SetToolTip(_refreshButton, "Reload the Discover feed from Nexus");
-            _checkManagerButton = UiFactory.Button("Check SMM update", ActionButtonKind.Quiet, null);
             _checkManagerButton.Margin = new Padding(0);
             _checkManagerButton.Anchor = AnchorStyles.Right;
             _toolTip.SetToolTip(_checkManagerButton, "Check Nexus for a newer Sheltered Mod Manager");
@@ -439,8 +486,6 @@ namespace Manager.Views
                 Margin = new Padding(0),
                 Font = ManagerTheme.UiFont(9f)
             };
-            _feedStatusLabel = new Label { Visible = false, UseMnemonic = false };
-            _managerStatusLabel = UiFactory.Text(string.Empty, ThemeRole.Muted, 9f, false);
             _managerStatusLabel.Anchor = AnchorStyles.Right;
             _managerStatusLabel.Margin = new Padding(12, 0, 0, 0);
             ManagerTheme.SetRole(_summaryLabel, ThemeRole.Muted);
@@ -524,7 +569,6 @@ namespace Manager.Views
             root.Controls.Add(browser, 0, 3);
             Controls.Add(root);
             Controls.Add(_feedStatusLabel);
-            Name = "NexusModsTab";
             ResumeLayout(false);
         }
 
@@ -607,8 +651,11 @@ namespace Manager.Views
 
         public void ApplyTheme(bool isDark)
         {
+            _isDarkMode = isDark;
             ThemePalette palette = ManagerTheme.Current;
             BackColor = palette.Window;
+            if (_primaryList == null)
+                return;
             ManagerTheme.Apply(this);
             _listFrame.BackColor = palette.Border;
             _listEmptyLabel.BackColor = palette.Input;
@@ -678,7 +725,7 @@ namespace Manager.Views
                         {
                             _feedStatusLabel.Text = "Discover: refresh failed";
                             EmitActivity("Discover refresh failed: " + error);
-                            if (_currentMode == NexusViewMode.Discover)
+                            if (_detailsPanel != null && _currentMode == NexusViewMode.Discover)
                                 _detailsPanel.ShowMessage("Could not load Discover", error);
                             return;
                         }
@@ -791,6 +838,9 @@ namespace Manager.Views
 
         private void RebuildPrimaryList()
         {
+            if (_primaryList == null)
+                return;
+
             _items.Clear();
             switch (_currentMode)
             {
@@ -2270,6 +2320,9 @@ namespace Manager.Views
 
         private void UpdateActionButtons()
         {
+            if (_primaryList == null)
+                return;
+
             var item = GetSelectedItem();
             var remote = GetSelectedRemoteMod();
             string url = GetSelectedPageUrl();
@@ -2321,7 +2374,10 @@ namespace Manager.Views
         private void RefreshHeaderText(string errorMessage)
         {
             if (_connectionLabel == null)
+            {
+                _pendingHeaderError = errorMessage;
                 return;
+            }
             bool enabled = _settings == null || _settings.EnableNexusIntegration;
             string title;
             string detail;

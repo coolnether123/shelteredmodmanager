@@ -38,7 +38,9 @@ namespace Manager.Core.Services
 
             try
             {
-                string[] directories = DuplicateModGuard.Shared.Scan(modsRootPath, false);
+                // The duplicate check already read About.json for every mod folder.
+                var metadata = new Dictionary<string, DuplicateModGuard.ModMetadata>(StringComparer.Ordinal);
+                string[] directories = DuplicateModGuard.Shared.ScanForDiscovery(modsRootPath, metadata);
                 foreach (var dir in directories)
                 {
                     var folderName = Path.GetFileName(dir);
@@ -47,7 +49,7 @@ namespace Manager.Core.Services
                     if (ModPackageSafety.IsReservedModFolderName(folderName))
                         continue;
 
-                    var mod = DiscoverMod(dir);
+                    var mod = DiscoverMod(dir, metadata[dir]);
                     if (mod != null)
                     {
                         mods.Add(mod);
@@ -74,26 +76,34 @@ namespace Manager.Core.Services
                 
                 bool hasAbout = ModAboutReader.TryLoad(modPath, out about, out normalizedId, out displayName, out previewPath);
 
-                ModItem mod;
-                if (hasAbout)
-                {
-                    mod = ModItem.FromAbout(about, modPath, previewPath);
-                }
-                else
-                {
-                    mod = CreateFallbackMod(modPath);
-                }
-
-                // Check ModAPI compatibility
-                CheckModApiCompatibility(mod);
-
-                return mod;
+                return CreateMod(modPath, hasAbout ? about : null, previewPath);
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine("Error discovering mod at " + modPath + ": " + ex.Message);
                 return CreateFallbackMod(modPath);
             }
+        }
+
+        private ModItem DiscoverMod(string modPath, DuplicateModGuard.ModMetadata metadata)
+        {
+            try
+            {
+                return CreateMod(modPath, metadata != null ? metadata.About : null,
+                    metadata != null ? metadata.PreviewPath : null);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("Error discovering mod at " + modPath + ": " + ex.Message);
+                return CreateFallbackMod(modPath);
+            }
+        }
+
+        private ModItem CreateMod(string modPath, ModTypes.ModAboutInfo about, string previewPath)
+        {
+            ModItem mod = about != null ? ModItem.FromAbout(about, modPath, previewPath) : CreateFallbackMod(modPath);
+            CheckModApiCompatibility(mod);
+            return mod;
         }
 
         private ModItem CreateFallbackMod(string modPath)

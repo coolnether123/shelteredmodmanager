@@ -70,6 +70,9 @@ namespace Manager.Views
         private string _dismissedProblem;
         private ModListFile _pendingList;
         private bool _isDarkMode = false;
+        private bool _developerMode;
+        private Action _pendingAction;
+        private string _pendingSelection;
         private int _nexusRefreshToken = 0;
         private DateTime _lastNexusRemoteSyncUtc = DateTime.MinValue;
         private int _cachedMappedMods = 0;
@@ -113,17 +116,49 @@ namespace Manager.Views
 
         public DateTime LastNexusRemoteSyncUtc { get { return _lastNexusRemoteSyncUtc; } }
 
-        public ModManagerTab()
+        public ModManagerTab() : this(false) { }
+
+        internal ModManagerTab(bool deferView)
         {
-            InitializeComponent();
-            WireEvents();
+            Name = "ModManagerTab";
+            Padding = new Padding(16, 14, 16, 14);
+            if (!deferView)
+            {
+                InitializeComponent();
+                WireEvents();
+            }
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            if (_layout == null)
+            {
+                InitializeComponent();
+                WireEvents();
+                _detailsPanel.ShowTechnicalDetails = _developerMode;
+                _detailsPanel.InstalledModApiVersion = _settings != null ? _settings.InstalledModApiVersion : null;
+                ApplyTheme(_isDarkMode);
+                ShowDuplicateNotices();
+                UpdateModView();
+                if (_pendingAction != null)
+                {
+                    _pendingAction();
+                    _pendingAction = null;
+                }
+            }
+            base.OnLoad(e);
         }
 
         /// <summary>Developer mode shows technical details such as mod IDs.</summary>
         public bool DeveloperMode
         {
-            get { return _detailsPanel.ShowTechnicalDetails; }
-            set { _detailsPanel.ShowTechnicalDetails = value; }
+            get { return _developerMode; }
+            set
+            {
+                _developerMode = value;
+                if (_detailsPanel != null)
+                    _detailsPanel.ShowTechnicalDetails = value;
+            }
         }
 
         /// <summary>Mods installed after this time (the previous session) get a "New" badge.</summary>
@@ -156,15 +191,14 @@ namespace Manager.Views
             _lastIncludeNexusPrereleaseFiles = includeNexusPrereleaseFiles;
             _lastNexusCacheSignature = nexusCacheSignature;
 
-            _detailsPanel.InstalledModApiVersion = settings.InstalledModApiVersion;
+            if (_detailsPanel != null)
+                _detailsPanel.InstalledModApiVersion = settings.InstalledModApiVersion;
             UpdateProfileButton();
         }
 
         private void InitializeComponent()
         {
             SuspendLayout();
-            Name = "ModManagerTab";
-            Padding = new Padding(16, 14, 16, 14);
             Font = ManagerTheme.UiFont(9f);
             _toolTip = new ToolTip { AutoPopDelay = 12000, InitialDelay = 400, ShowAlways = true };
 
@@ -349,14 +383,14 @@ namespace Manager.Views
             RefreshMods(true);
         }
 
-        internal int? RefreshModsAndCountEnabled()
+        internal int? RefreshModsAndCountEnabled(bool updateView = true)
         {
-            return RefreshMods(true);
+            return RefreshMods(true, updateView);
         }
 
-        private int? RefreshMods(bool rediscover)
+        private int? RefreshMods(bool rediscover, bool updateView = true)
         {
-            try { return RefreshModsCore(rediscover); }
+            try { return RefreshModsCore(rediscover, updateView); }
             catch (Exception ex)
             {
                 ShowAction(NoticeKind.Error, ex.Message, null, null);
@@ -364,23 +398,42 @@ namespace Manager.Views
             }
         }
 
-        private int? RefreshModsCore(bool rediscover)
+        private int? RefreshModsCore(bool rediscover, bool updateView)
         {
             if (_settings == null || !_settings.IsModsPathValid || _discoveryService == null)
                 return null;
 
             if (rediscover)
             {
-                _allMods = _discoveryService.DiscoverMods(_settings.ModsPath);
+                using (ManagerTiming.Phase("discover mods"))
+                    _allMods = _discoveryService.DiscoverMods(_settings.ModsPath);
                 ShowDuplicateNotices();
             }
 
             // Split into enabled/disabled
-            var enabled = _orderService.GetEnabledMods(_allMods, _settings.ModsPath);
-            var disabled = _orderService.GetDisabledMods(_allMods, _settings.ModsPath);
+            string[] order;
+            List<ModItem> enabled;
+            List<ModItem> disabled;
+            using (ManagerTiming.Phase("read load order"))
+            {
+                order = _orderService.ReadOrder(_settings.ModsPath);
+                if (_allMods.Count == 0)
+                {
+                    enabled = new List<ModItem>();
+                    disabled = new List<ModItem>();
+                }
+                else
+                {
+                    enabled = _orderService.GetEnabledMods(_allMods, order);
+                    disabled = _orderService.GetDisabledMods(_allMods, order);
+                }
+            }
 
             // Validate and update status
-            var validation = _orderService.ValidateOrder(enabled, _settings.ModsPath, _settings.SkipHarmonyDependencyCheck);
+            LoadOrderValidation validation;
+            using (ManagerTiming.Phase("validate load order"))
+                validation = updateView ? _orderService.ValidateOrder(enabled, order, _settings.SkipHarmonyDependencyCheck)
+                    : new LoadOrderValidation();
 
             foreach (var mod in _allMods)
             {
@@ -429,20 +482,34 @@ namespace Manager.Views
             if (rediscover)
                 UpdateNewMods();
 
-            ModItem selected = _modList.SelectedMod;
-            _modList.SetMods(enabled, disabled, validation.HardIssueModIds, validation.SoftIssueModIds,
-                delegate(ModItem mod) { return _newModIds.Contains(mod.Id); });
-            if (selected != null)
-                _modList.SelectMod(selected.Id);
-            if (_modList.SelectedMod == null)
-                _detailsPanel.ShowMod(null);
+            if (updateView)
+                UpdateModView();
+            if (rediscover)
+                RefreshNexusStatusAsync();
+            return enabled.Count;
+        }
+
+        private void UpdateModView()
+        {
+            if (_modList == null)
+                return;
+
+            if (_validation != null)
+            {
+                ModItem selected = _modList.SelectedMod;
+                _modList.SetMods(_enabledMods, _disabledMods, _validation.HardIssueModIds, _validation.SoftIssueModIds,
+                    delegate(ModItem mod) { return _newModIds.Contains(mod.Id); });
+                string selection = _pendingSelection ?? (selected != null ? selected.Id : null);
+                if (selection != null)
+                    _modList.SelectMod(selection);
+                _pendingSelection = null;
+                if (_modList.SelectedMod == null)
+                    _detailsPanel.ShowMod(null);
+            }
 
             UpdateProblemBanner();
             UpdateButtonStates();
             UpdateProfileButton();
-            if (rediscover)
-                RefreshNexusStatusAsync();
-            return enabled.Count;
         }
 
         /// <summary>A mod is new when its folder was created after the previous session.</summary>
@@ -479,13 +546,16 @@ namespace Manager.Views
 
         private void ModList_ToggleRequested(object sender, ModItem mod, bool turnOn)
         {
-            if (mod == null || mod.RequiresSmm2Update || _settings == null)
-                return;
-            List<string> order = CurrentOrder();
-            order.RemoveAll(delegate(string id) { return string.Equals(id, mod.Id, StringComparison.OrdinalIgnoreCase); });
-            if (turnOn)
-                order.Add(mod.Id);
-            ApplyOrder(order, (turnOn ? "Turned on " : "Turned off ") + mod.DisplayName + ".", mod.Id);
+            using (ManagerTiming.Action("Toggle mod"))
+            {
+                if (mod == null || mod.RequiresSmm2Update || _settings == null)
+                    return;
+                List<string> order = CurrentOrder();
+                order.RemoveAll(delegate(string id) { return string.Equals(id, mod.Id, StringComparison.OrdinalIgnoreCase); });
+                if (turnOn)
+                    order.Add(mod.Id);
+                ApplyOrder(order, (turnOn ? "Turned on " : "Turned off ") + mod.DisplayName + ".", mod.Id);
+            }
         }
 
         private void ModList_MoveRequested(object sender, ModItem mod, int activeIndex)
@@ -560,7 +630,12 @@ namespace Manager.Views
         {
             RefreshMods(false);
             if (!string.IsNullOrEmpty(selectId))
-                _modList.SelectMod(selectId);
+            {
+                if (_modList != null)
+                    _modList.SelectMod(selectId);
+                else
+                    _pendingSelection = selectId;
+            }
             SyncActiveProfile();
             if (!string.IsNullOrEmpty(description))
             {
@@ -611,6 +686,8 @@ namespace Manager.Views
 
         internal void ShowDuplicateNotices()
         {
+            if (_duplicateBanner == null)
+                return;
             if (_settings == null || !_settings.IsModsPathValid)
                 return;
             string root = DuplicateModGuard.RootKey(_settings.ModsPath);
@@ -665,6 +742,12 @@ namespace Manager.Views
 
         private void ShowAction(NoticeKind kind, string message, string actionText, EventHandler action)
         {
+            if (_actionBanner == null)
+            {
+                _pendingAction = delegate { ShowAction(kind, message, actionText, action); };
+                return;
+            }
+
             _actionBanner.Show(kind, message, actionText, action);
             _actionBannerTimer.Stop();
             if (kind != NoticeKind.Error)
@@ -820,16 +903,19 @@ namespace Manager.Views
         /// <summary>Reorders active mods, giving hard dependencies priority over hints.</summary>
         public void FixLoadOrder()
         {
-            List<string> fixedOrder = LoadOrderService.FixOrder(_enabledMods);
-            if (SameOrder(fixedOrder, CurrentOrder()))
+            using (ManagerTiming.Action("Fix load order"))
             {
-                if (_validation != null && _validation.HasIssues)
-                    ShowAction(NoticeKind.Warning, "Some load-order rules remain unresolved. See the mod warnings for details.", null, null);
-                else
-                    ShowAction(NoticeKind.Info, "The load order already meets every mod's rules.", null, null);
-                return;
+                List<string> fixedOrder = LoadOrderService.FixOrder(_enabledMods);
+                if (SameOrder(fixedOrder, CurrentOrder()))
+                {
+                    if (_validation != null && _validation.HasIssues)
+                        ShowAction(NoticeKind.Warning, "Some load-order rules remain unresolved. See the mod warnings for details.", null, null);
+                    else
+                        ShowAction(NoticeKind.Info, "The load order already meets every mod's rules.", null, null);
+                    return;
+                }
+                ApplyOrder(fixedOrder, "Reordered the active mods.", _modList != null && _modList.SelectedMod != null ? _modList.SelectedMod.Id : null);
             }
-            ApplyOrder(fixedOrder, "Reordered the active mods.", _modList.SelectedMod != null ? _modList.SelectedMod.Id : null);
         }
 
         private static bool SameOrder(IList<string> a, IList<string> b)
@@ -887,7 +973,12 @@ namespace Manager.Views
             if (packages.Count == 0 || _settings == null || !_settings.IsModsPathValid)
                 return;
             // Let the drag source finish before any dialog appears.
-            BeginInvoke((MethodInvoker)delegate { InstallPackages(packages); });
+            var timing = ManagerTiming.Action("Install ZIP");
+            BeginInvoke((MethodInvoker)delegate
+            {
+                using (timing)
+                    InstallPackages(packages);
+            });
         }
 
         /// <summary>Installs dropped .zip files or mod folders and turns each one on.</summary>
@@ -1662,6 +1753,9 @@ namespace Manager.Views
 
         private void InvalidateModListsAndDetails()
         {
+            if (_modList == null)
+                return;
+
             _modList.RefreshRows();
 
             var selected = _modList.SelectedMod;
@@ -1787,6 +1881,8 @@ namespace Manager.Views
             ThemePalette palette = ManagerTheme.Current;
 
             BackColor = palette.Window;
+            if (_layout == null)
+                return;
             _layout.BackColor = BackColor;
             ManagerTheme.Apply(_layout);
             _modList.ApplyTheme();

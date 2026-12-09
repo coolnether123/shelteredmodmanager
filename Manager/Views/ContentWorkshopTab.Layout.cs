@@ -136,13 +136,10 @@ namespace Manager.Views
 
             BuildStatusBar();
             BuildStartView();
-            BuildWorkspace();
 
-            Controls.Add(_workspace);
             Controls.Add(_startView);
             Controls.Add(_statusBar);
             _startView.TabIndex = 0;
-            _workspace.TabIndex = 1;
             _statusBar.TabIndex = 2;
             ResumeLayout(false);
         }
@@ -341,6 +338,19 @@ namespace Manager.Views
             {
                 _layingOutStart = false;
             }
+        }
+
+        private void EnsureWorkspace()
+        {
+            if (_workspace != null)
+                return;
+
+            BuildWorkspace();
+            Controls.Add(_workspace);
+            Controls.SetChildIndex(_workspace, 0);
+            _workspace.TabIndex = 1;
+            ApplyDeveloperMode();
+            ApplyWorkshopTheme();
         }
 
         private void BuildWorkspace()
@@ -988,10 +998,12 @@ namespace Manager.Views
             if (!hasProject)
                 RefreshRecentPacks();
             _startView.Visible = !hasProject;
-            _workspace.Visible = hasProject;
+            if (_workspace != null)
+                _workspace.Visible = hasProject;
             if (!hasProject)
             {
-                _notice.Clear();
+                if (_notice != null)
+                    _notice.Clear();
                 SetStatus("Start a new pack or open one.");
             }
             else if (_workspaceStatus.Text == "Start a new pack or open one.")
@@ -1059,14 +1071,14 @@ namespace Manager.Views
 
         private void UpdateCommandStates()
         {
+            bool idle = !_busy;
+            _startNewButton.Enabled = idle;
+            _startOpenButton.Enabled = idle;
             if (_saveButton == null)
                 return;
-            bool idle = !_busy;
             bool hasProject = _project != null;
             _newButton.Enabled = idle;
             _openButton.Enabled = idle;
-            _startNewButton.Enabled = idle;
-            _startOpenButton.Enabled = idle;
             _saveButton.Enabled = idle && hasProject && HasUnsavedChanges;
             _runCheckButton.Enabled = idle && hasProject;
             _installButton.Enabled = idle && hasProject;
@@ -1296,6 +1308,8 @@ namespace Manager.Views
             ManagerTheme.Apply(this);
             for (int i = 0; i < _borderFrames.Count; i++)
                 _borderFrames[i].BackColor = palette.Border;
+            if (_workspace == null)
+                return;
             for (int i = 0; i < _overlayLabels.Count; i++)
                 _overlayLabels[i].BackColor = palette.Input;
             _pixelCanvas.BackColor = palette.IsDark ? Color.FromArgb(24, 25, 28) : Color.FromArgb(222, 225, 230);

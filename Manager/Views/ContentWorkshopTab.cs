@@ -70,12 +70,36 @@ namespace Manager.Views
         {
         }
 
+        internal ContentWorkshopTab(bool deferView)
+            : this(new ContentWorkshopProjectService(), deferView)
+        {
+        }
+
         internal ContentWorkshopTab(ContentWorkshopProjectService service)
+            : this(service, false)
+        {
+        }
+
+        private ContentWorkshopTab(ContentWorkshopProjectService service, bool deferView)
         {
             _service = service;
-            InitializeView();
-            ApplyDeveloperMode();
-            UpdateViewState();
+            if (!deferView)
+            {
+                InitializeView();
+                EnsureWorkspace();
+                UpdateViewState();
+            }
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            if (_startView == null)
+            {
+                InitializeView();
+                UpdateViewState();
+                ApplyWorkshopTheme();
+            }
+            base.OnLoad(e);
         }
 
         /// <summary>
@@ -182,6 +206,7 @@ namespace Manager.Views
                 folder = FreePackFolder(NewPackName);
             }
 
+            EnsureWorkspace();
             DiscardIconCanvas();
             _project = _service.Create(folder, ContentWorkshopIds.ModIdFor(NewPackName, null), NewPackName);
             _hasSavedCopy = false;
@@ -265,6 +290,7 @@ namespace Manager.Views
                 return;
             }
 
+            EnsureWorkspace();
             DiscardIconCanvas();
             _project = loaded;
             FreezeIds();

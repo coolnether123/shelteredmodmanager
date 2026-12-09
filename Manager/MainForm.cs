@@ -92,10 +92,13 @@ namespace Manager
         public MainForm(string startupNexusLink)
         {
             _startupNexusLink = startupNexusLink;
-            InitializeServices();
-            InitializeComponent();
+            using (ManagerTiming.Phase("initialize services"))
+                InitializeServices();
+            using (ManagerTiming.Phase("initialize component"))
+                InitializeComponent();
             BuildHeaderPlayButton();
-            InitializeCustomResources();
+            using (ManagerTiming.Phase("load embedded artwork"))
+                InitializeCustomResources();
             WireEvents();
         }
 
@@ -214,10 +217,13 @@ namespace Manager
             _orderService = new LoadOrderService();
             
             // Settings loaded first to get ModAPI version path
-            _settings = _settingsService.Load();
+            using (ManagerTiming.Phase("read settings and detect game"))
+                _settings = _settingsService.Load();
             _startupPreviousInstalledModApiVersion = _settings.InstalledModApiVersion;
-            
-            var installedApiVersions = DetectInstalledApiVersions(_settings);
+
+            Dictionary<string, string> installedApiVersions;
+            using (ManagerTiming.Phase("inspect installed APIs"))
+                installedApiVersions = DetectInstalledApiVersions(_settings);
             ApplyInstalledApiVersions(_settings, installedApiVersions);
 
             _discoveryService = new ModDiscoveryService(installedApiVersions);
@@ -348,18 +354,25 @@ namespace Manager
             this._tabControl = new Manager.Controls.ThemedTabControl();
             this._gameSetupPage = new System.Windows.Forms.TabPage();
             this._modManagerPage = new System.Windows.Forms.TabPage();
-            this._modManagerTab = new Manager.Views.ModManagerTab();
+            using (ManagerTiming.Phase("build ModManagerTab"))
+                this._modManagerTab = new Manager.Views.ModManagerTab(deferView: true);
             this._contentWorkshopPage = new System.Windows.Forms.TabPage();
-            this._contentWorkshopTab = new Manager.Views.ContentWorkshopTab();
+            using (ManagerTiming.Phase("build ContentWorkshopTab"))
+                this._contentWorkshopTab = new Manager.Views.ContentWorkshopTab(deferView: true);
             this._nexusPage = new System.Windows.Forms.TabPage();
-            this._nexusTab = new Manager.Views.NexusModsTab();
+            using (ManagerTiming.Phase("build NexusModsTab"))
+                this._nexusTab = new Manager.Views.NexusModsTab(deferView: true);
             this._nexusUploadPage = new System.Windows.Forms.TabPage();
-            this._nexusUploadTab = new Manager.Views.NexusUploadTab();
+            using (ManagerTiming.Phase("build NexusUploadTab"))
+                this._nexusUploadTab = new Manager.Views.NexusUploadTab();
             this._settingsPage = new System.Windows.Forms.TabPage();
-            this._settingsTab = new Manager.Views.SettingsTab();
+            using (ManagerTiming.Phase("build SettingsTab"))
+                this._settingsTab = new Manager.Views.SettingsTab();
             this._aboutPage = new System.Windows.Forms.TabPage();
-            this._aboutTab = new Manager.Views.AboutTab();
-            this._gameSetupTab = new Manager.Views.GameSetupTab();
+            using (ManagerTiming.Phase("build AboutTab"))
+                this._aboutTab = new Manager.Views.AboutTab();
+            using (ManagerTiming.Phase("build GameSetupTab"))
+                this._gameSetupTab = new Manager.Views.GameSetupTab();
             this.headerPanel.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this._logoBox)).BeginInit();
             this._headerStatusPanel.SuspendLayout();
@@ -696,6 +709,8 @@ namespace Manager
             _settingsTab.TidyOldInstallRequested += TidyOldInstall;
 
             // Tab change
+            if (ManagerTiming.Enabled)
+                _tabControl.Selecting += TabControl_Selecting;
             _tabControl.SelectedIndexChanged += TabControl_SelectedIndexChanged;
 
             // Unsaved workshop work stays visible from every tab.
@@ -778,33 +793,43 @@ namespace Manager
             _windowPlacementInitialized = true;
 
             // Clean up any stale staged Nexus archives/folders from previous runs.
-            NexusInstallService.CleanupStartupArtifacts();
-            ManagerSelfUpdateService.CleanupStartupArtifacts();
+            using (ManagerTiming.Phase("clean staged Nexus files"))
+                NexusInstallService.CleanupStartupArtifacts();
+            using (ManagerTiming.Phase("clean staged updates"))
+                ManagerSelfUpdateService.CleanupStartupArtifacts();
 
             // Initialize tabs with services and settings
-            _gameSetupTab.Initialize(_settings);
-            _gameSetupTab.SetLaunchPreparationPending(true);
-            _modManagerTab.Initialize(_discoveryService, _orderService, _settings, _nexusService);
-            _nexusTab.Initialize(_nexusService, _settings, APP_VERSION);
-            _nexusUploadTab.Initialize(_nexusService, _settings);
-            _settingsTab.Initialize(_settings);
-            UpdateFirstRunActions();
-            _settingsTab.SetNexusOAuthRegistrationAvailable(_nexusOAuthService != null && _nexusOAuthService.IsRegistrationAvailable);
-            _settingsTab.SetNexusApiKeyStored(_nexusApiKeyService.HasConfiguredCredential);
-            _contentWorkshopTab.ModsPath = _settings.ModsPath;
-            ApplyPublishTabVisibility();
-            ApplyDeveloperMode();
-            RefreshNexusAccountStatusAsync(true);
+            using (ManagerTiming.Phase("initialize Game setup"))
+                _gameSetupTab.InitializeForStartup(_settings);
+            using (ManagerTiming.Phase("initialize hidden views"))
+            {
+                _modManagerTab.Initialize(_discoveryService, _orderService, _settings, _nexusService);
+                _nexusTab.Initialize(_nexusService, _settings, APP_VERSION);
+                _nexusUploadTab.Initialize(_nexusService, _settings);
+                _settingsTab.Initialize(_settings);
+                _settingsTab.SetNexusOAuthRegistrationAvailable(_nexusOAuthService != null && _nexusOAuthService.IsRegistrationAvailable);
+                _settingsTab.SetNexusApiKeyStored(_nexusApiKeyService.HasConfiguredCredential);
+                _contentWorkshopTab.ModsPath = _settings.ModsPath;
+                ApplyPublishTabVisibility();
+                ApplyDeveloperMode();
+                RefreshNexusAccountStatusAsync(true);
+            }
 
             // Apply initial theme
-            ApplyTheme(_settings.DarkMode);
+            using (ManagerTiming.Phase("apply initial theme"))
+                ApplyTheme(_settings.DarkMode);
 
             // Mods installed since the previous session get a "New" badge.
             _modManagerTab.NewSinceUtc = _settings.LastSessionUtc == DateTime.MinValue ? DateTime.MaxValue : _settings.LastSessionUtc;
             _settings.LastSessionUtc = DateTime.UtcNow;
 
             // Refresh mod state at startup (includes background Nexus sync when enabled).
-            UpdateStatusCounts(_modManagerTab.RefreshModsAndCountEnabled());
+            using (ManagerTiming.Phase("startup mod refresh and status"))
+            {
+                if (!_settings.IsModsPathValid)
+                    _gameSetupTab.UpdateStatus(_settings.IsGamePathValid);
+                UpdateStatusCounts(_modManagerTab.RefreshModsAndCountEnabled(updateView: false));
+            }
 
             // On boot always run Nexus checks for manager updates and latest feed when enabled.
             if (_settings.EnableNexusIntegration)
@@ -819,6 +844,12 @@ namespace Manager
 
         }
 
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            ManagerTiming.FirstPaint();
+        }
+
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e); // The updater's Shown handler acknowledges startup here.
@@ -826,8 +857,10 @@ namespace Manager
             {
                 try
                 {
-                    PrepareFirstRun(false);
-                    UpdateFirstRunActions();
+                    using (ManagerTiming.Phase("prepare first run"))
+                        PrepareFirstRun(false);
+                    using (ManagerTiming.Phase("inspect first-run actions"))
+                        UpdateFirstRunActions();
                 }
                 finally
                 {
@@ -837,6 +870,7 @@ namespace Manager
                 }
                 ShowReleaseNoticeIfNeeded();
                 CheckForUnreportedCrash();
+                ManagerTiming.Prepared();
                 if (!string.IsNullOrEmpty(_startupNexusLink))
                     HandleNexusProtocolLink(_startupNexusLink);
             });
@@ -985,20 +1019,32 @@ namespace Manager
             }
         }
 
+        private ManagerTiming.Span _tabSelectionTiming;
+
+        private void TabControl_Selecting(object sender, TabControlCancelEventArgs e)
+        {
+            if (e.TabPage != null)
+                _tabSelectionTiming = ManagerTiming.Action("Tab / " + e.TabPage.Text);
+        }
+
         private void TabControl_SelectedIndexChanged(object sender, EventArgs e)
         {
-            // Refresh mods when switching to mod manager tab
-            if (_tabControl.SelectedTab == _modManagerPage && _settings.IsModsPathValid)
+            using (_tabSelectionTiming)
             {
-                _modManagerTab.RefreshMods();
-            }
-            else if (_tabControl.SelectedTab == _nexusPage)
-            {
-                _nexusTab.RefreshLatestModsAsync();
-            }
-            else if (_tabControl.SelectedTab == _nexusUploadPage && _settings.IsModsPathValid)
-            {
-                _modManagerTab.RefreshMods();
+                _tabSelectionTiming = null;
+                // Refresh mods when switching to mod manager tab
+                if (_tabControl.SelectedTab == _modManagerPage && _settings.IsModsPathValid)
+                {
+                    _modManagerTab.RefreshMods();
+                }
+                else if (_tabControl.SelectedTab == _nexusPage)
+                {
+                    _nexusTab.RefreshLatestModsAsync();
+                }
+                else if (_tabControl.SelectedTab == _nexusUploadPage && _settings.IsModsPathValid)
+                {
+                    _modManagerTab.RefreshMods();
+                }
             }
         }
 
@@ -1079,45 +1125,47 @@ namespace Manager
 
         private void GameSetupTab_LaunchRequested(bool withMods)
         {
-            if (_startupPreparationPending || _preparingFirstRun)
-                return;
-            try
+            using (var timing = withMods ? ManagerTiming.Action("Start Game") : null)
             {
-                if (!_settings.IsGamePathValid)
-                {
-                    MessageBox.Show("Game path is not configured.", "Error",
-                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (_startupPreparationPending || _preparingFirstRun)
                     return;
-                }
-
-                // The running game may have changed its remembered prompt choice.
-                if (!PrepareFirstRun(true)) return;
-                UpdateFirstRunActions();
-                RefreshRuntimeWritableSettings();
-
-                // Save settings before launch
-                SaveSettingsFromUi();
-
-                if (withMods)
+                try
                 {
-                    // Setup doorstop and launch with mods
-                    // This would call into the existing ManagerGUI.LaunchAndPreflight.cs logic
-                    LaunchWithMods();
+                    if (!_settings.IsGamePathValid)
+                    {
+                        MessageBox.Show("Game path is not configured.", "Error",
+                            MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        return;
+                    }
+
+                    // The running game may have changed its remembered prompt choice.
+                    if (!PrepareFirstRun(true)) return;
+                    UpdateFirstRunActions();
+                    RefreshRuntimeWritableSettings();
+
+                    // Save settings before launch
+                    SaveSettingsFromUi();
+
+                    if (withMods)
+                    {
+                        // Setup doorstop and launch with mods
+                        LaunchWithMods(timing);
+                    }
+                    else
+                    {
+                        // Launch vanilla (disable doorstop)
+                        LaunchVanilla();
+                    }
                 }
-                else
+                catch (Exception ex)
                 {
-                    // Launch vanilla (disable doorstop)
-                    LaunchVanilla();
+                    MessageBox.Show("Failed to launch game: " + ex.Message, "Launch Error",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Failed to launch game: " + ex.Message, "Launch Error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
-        private void LaunchWithMods()
+        private void LaunchWithMods(ManagerTiming.Span timing = null)
         {
             if (CheckGameRunning())
             {
@@ -1210,6 +1258,8 @@ namespace Manager
                 startInfo.UseShellExecute = false;
                 DateTime launchStartedAt = DateTime.Now;
                 var process = System.Diagnostics.Process.Start(startInfo);
+                if (timing != null && process != null)
+                    timing.Milestone("game process started");
                 
                 StartModLaunchVerification(process, launchGameDir, launchStartedAt);
                 StartCrashWatch(launchGameDir, launchStartedAt);

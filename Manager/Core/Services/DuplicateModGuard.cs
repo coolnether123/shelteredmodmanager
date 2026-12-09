@@ -76,6 +76,8 @@ namespace Manager.Core.Services
         {
             lock (_sync)
             {
+                if (_notices.Count == 0)
+                    return new Notice[0];
                 string key = RootKey(root);
                 var notices = _notices.Where(n => StringComparer.OrdinalIgnoreCase.Equals(n.Root, key)).ToArray();
                 foreach (var notice in notices)
@@ -84,7 +86,23 @@ namespace Manager.Core.Services
             }
         }
 
+        internal sealed class ModMetadata
+        {
+            internal ModTypes.ModAboutInfo About;
+            internal string PreviewPath;
+        }
+
         internal string[] Scan(string root, bool requireResolved)
+        {
+            return ScanCore(root, requireResolved, null);
+        }
+
+        internal string[] ScanForDiscovery(string root, Dictionary<string, ModMetadata> metadata)
+        {
+            return ScanCore(root, false, metadata);
+        }
+
+        private string[] ScanCore(string root, bool requireResolved, Dictionary<string, ModMetadata> metadata)
         {
             lock (_sync)
             {
@@ -110,45 +128,57 @@ namespace Manager.Core.Services
                     return new string[0];
 
                 var directories = Directory.GetDirectories(key);
-                Array.Sort(directories, StringComparer.OrdinalIgnoreCase);
-                var copies = directories.Where(dir => !ModPackageSafety.IsReservedModFolderName(Path.GetFileName(dir)))
-                    .Select(dir => ReadCopy(dir)).Where(copy => copy != null);
-                var pending = new List<Notice>();
-                var losers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var group in copies.GroupBy(copy => copy.Id, StringComparer.OrdinalIgnoreCase))
+                if (directories.Length == 0)
                 {
-                    var ranked = group.ToArray();
-                    if (ranked.Length < 2)
-                        continue;
-                    Array.Sort(ranked, CompareCopies);
-                    var moved = ranked.Skip(1).ToArray();
-                    pending.Add(new Notice { Root = key, Kept = ranked[0], Moved = moved });
-                    foreach (var copy in moved)
-                        losers.Add(copy.Path);
-                }
-
-                try
-                {
-                    var moves = new List<Move>();
-                    foreach (var copy in pending.SelectMany(notice => notice.Moved))
-                    {
-                        copy.Backup = GetBackupPath(key, copy.Path);
-                        moves.Add(new Move { From = copy.Path, To = copy.Backup });
-                    }
-                    MoveTogether(key, moves);
-                    _notices.AddRange(pending);
                     _blocked.Remove(key);
-                }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-                {
-                    _blocked.Add(key);
-                    System.Diagnostics.Trace.TraceWarning(ex.ToString());
-                    if (requireResolved)
-                        throw new IOException(GetBlockMessage(key), ex);
+                    return directories;
                 }
 
-                return directories.Where(dir => !losers.Contains(dir)).ToArray();
+                return ScanDirectories(key, directories, requireResolved, metadata);
             }
+        }
+
+        // Called with _sync held. An empty mods folder has no candidates to resolve.
+        private string[] ScanDirectories(string key, string[] directories, bool requireResolved, Dictionary<string, ModMetadata> metadata)
+        {
+            Array.Sort(directories, StringComparer.OrdinalIgnoreCase);
+            var copies = directories.Where(dir => !ModPackageSafety.IsReservedModFolderName(Path.GetFileName(dir)))
+                .Select(dir => ReadCopy(dir, false, metadata)).Where(copy => copy != null);
+            var pending = new List<Notice>();
+            var losers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var group in copies.GroupBy(copy => copy.Id, StringComparer.OrdinalIgnoreCase))
+            {
+                var ranked = group.ToArray();
+                if (ranked.Length < 2)
+                    continue;
+                Array.Sort(ranked, CompareCopies);
+                var moved = ranked.Skip(1).ToArray();
+                pending.Add(new Notice { Root = key, Kept = ranked[0], Moved = moved });
+                foreach (var copy in moved)
+                    losers.Add(copy.Path);
+            }
+
+            try
+            {
+                var moves = new List<Move>();
+                foreach (var copy in pending.SelectMany(notice => notice.Moved))
+                {
+                    copy.Backup = GetBackupPath(key, copy.Path);
+                    moves.Add(new Move { From = copy.Path, To = copy.Backup });
+                }
+                MoveTogether(key, moves);
+                _notices.AddRange(pending);
+                _blocked.Remove(key);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                _blocked.Add(key);
+                System.Diagnostics.Trace.TraceWarning(ex.ToString());
+                if (requireResolved)
+                    throw new IOException(GetBlockMessage(key), ex);
+            }
+
+            return directories.Where(dir => !losers.Contains(dir)).ToArray();
         }
 
         // A false result means the notice no longer describes the files on disk.
@@ -198,12 +228,14 @@ namespace Manager.Core.Services
                 current.About.version == saved.About.version;
         }
 
-        private static Copy ReadCopy(string path, bool propagateIoErrors = false)
+        private static Copy ReadCopy(string path, bool propagateIoErrors = false, Dictionary<string, ModMetadata> metadata = null)
         {
             ModTypes.ModAboutInfo about;
             string id, displayName, preview;
-            if (!ModAboutReader.TryLoad(path, out about, out id, out displayName, out preview, propagateIoErrors) ||
-                string.IsNullOrEmpty(about.id) || id.Length == 0)
+            bool loaded = ModAboutReader.TryLoad(path, out about, out id, out displayName, out preview, propagateIoErrors);
+            if (metadata != null)
+                metadata[path] = loaded ? new ModMetadata { About = about, PreviewPath = preview } : null;
+            if (!loaded || string.IsNullOrEmpty(about.id) || id.Length == 0)
                 return null;
             return new Copy { Path = path, Id = id, About = about,
                 LoaderValid = !string.IsNullOrEmpty(about.name) && !string.IsNullOrEmpty(about.version) &&

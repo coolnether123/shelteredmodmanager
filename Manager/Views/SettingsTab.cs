@@ -61,6 +61,7 @@ namespace Manager.Views
         private Button _restoreFirstRunButton;
         private Button _tidyOldInstallButton;
         private bool _hasImportedFolders;
+        private bool _hasFirstRunBackup;
 
         // 3. Nexus
         private Label _nexusLabel;
@@ -127,47 +128,64 @@ namespace Manager.Views
         internal void SetFirstRunActions(bool hasBackup, bool hasImportedFolders)
         {
             _hasImportedFolders = hasImportedFolders;
+            _hasFirstRunBackup = hasBackup;
+            if (_restoreFirstRunButton == null)
+                return;
             _restoreFirstRunButton.Enabled = hasBackup;
             _tidyOldInstallButton.Visible = hasImportedFolders;
             UpdateDynamicLayout();
         }
 
-        public SettingsTab()
+        protected override void OnLoad(EventArgs e)
         {
-            InitializeComponent();
-            SetupSaveDebounce();
-            WireEvents();
+            if (_scrollPanel == null)
+            {
+                InitializeComponent();
+                SetupSaveDebounce();
+                WireEvents();
+                SetFirstRunActions(_hasFirstRunBackup, _hasImportedFolders);
+                LoadFromSettings();
+                ApplyTheme(_isDarkMode);
+            }
+            base.OnLoad(e);
         }
 
         public void Initialize(AppSettings settings)
         {
             _settings = settings;
-            LoadFromSettings();
+            if (_scrollPanel != null)
+                LoadFromSettings();
         }
 
         public void SetNexusAccountStatus(NexusAccountStatus status)
         {
             _nexusAccountStatus = status;
-            UpdateNexusStatusLabels();
+            if (_scrollPanel != null)
+                UpdateNexusStatusLabels();
         }
 
         public void SetNexusOAuthRegistrationAvailable(bool available)
         {
             _nexusOAuthRegistrationAvailable = available;
-            UpdateNexusOAuthControls();
-            UpdateDynamicLayout();
+            if (_scrollPanel != null)
+            {
+                UpdateNexusOAuthControls();
+                UpdateDynamicLayout();
+            }
         }
 
         internal void SetNexusApiKeyStored(bool stored)
         {
             _nexusApiKeyStored = stored;
-            UpdateNexusOAuthControls();
+            if (_scrollPanel != null)
+                UpdateNexusOAuthControls();
         }
 
         internal void SetNexusApiKeyBusy(bool busy)
         {
             _nexusApiKeyBusy = busy;
-            UpdateNexusOAuthControls();
+            if (_scrollPanel != null)
+                UpdateNexusOAuthControls();
         }
 
         private void InitializeComponent()
@@ -1069,8 +1087,11 @@ namespace Manager.Views
 
         private void RuntimeFeaturesRefreshButton_Click(object sender, EventArgs e)
         {
-            LoadRuntimeOptions();
-            UpdateDynamicLayout();
+            using (ManagerTiming.Action("Refresh runtime features"))
+            {
+                LoadRuntimeOptions();
+                UpdateDynamicLayout();
+            }
         }
 
         private void RuntimeFeatureCheckBox_CheckedChanged(object sender, EventArgs e)

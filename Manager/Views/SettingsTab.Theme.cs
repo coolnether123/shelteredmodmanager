@@ -37,8 +37,10 @@ namespace Manager.Views
             _isDarkMode = isDark;
             ThemePalette palette = ManagerTheme.Current;
 
-            ManagerTheme.Apply(this);
             BackColor = palette.Window;
+            if (_scrollPanel == null)
+                return;
+            ManagerTheme.Apply(this);
             if (_scrollPanel != null) _scrollPanel.BackColor = palette.Window;
             if (_contentPanel != null) _contentPanel.BackColor = palette.Window;
 

@@ -20,6 +20,7 @@ namespace Manager
         [STAThread]
         static void Main(string[] args)
         {
+            ManagerTiming.Start();
             string nexusLink = null;
             string updateHealthFile = null;
             for (int i = 0; args != null && i < args.Length; i++)
@@ -73,7 +74,10 @@ namespace Manager
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                var mainForm = new MainForm(nexusLink);
+                MainForm mainForm;
+                using (ManagerTiming.Phase("form construction"))
+                    mainForm = new MainForm(nexusLink);
+                ManagerTiming.FormConstructed();
                 if (IsSafeUpdateHealthPath(updateHealthFile))
                 {
                     mainForm.Shown += delegate
