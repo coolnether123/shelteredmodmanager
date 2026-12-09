@@ -129,9 +129,10 @@ namespace Manager.Views
             }
         }
 
-        protected override void OnLoad(EventArgs e)
+        internal void RefreshOnTabSelected()
         {
-            if (_layout == null)
+            bool firstVisit = _layout == null;
+            if (firstVisit)
             {
                 InitializeComponent();
                 WireEvents();
@@ -139,14 +140,16 @@ namespace Manager.Views
                 _detailsPanel.InstalledModApiVersion = _settings != null ? _settings.InstalledModApiVersion : null;
                 ApplyTheme(_isDarkMode);
                 ShowDuplicateNotices();
-                UpdateModView();
                 if (_pendingAction != null)
                 {
                     _pendingAction();
                     _pendingAction = null;
                 }
             }
-            base.OnLoad(e);
+
+            // Build from the fresh scan when possible. If it fails, keep the startup snapshot.
+            if (!RefreshMods(true).HasValue && firstVisit)
+                UpdateModView();
         }
 
         /// <summary>Developer mode shows technical details such as mod IDs.</summary>
@@ -432,8 +435,8 @@ namespace Manager.Views
             // Validate and update status
             LoadOrderValidation validation;
             using (ManagerTiming.Phase("validate load order"))
-                validation = updateView ? _orderService.ValidateOrder(enabled, order, _settings.SkipHarmonyDependencyCheck)
-                    : new LoadOrderValidation();
+                validation = enabled.Count == 0 ? new LoadOrderValidation()
+                    : _orderService.ValidateOrder(enabled, order, _settings.SkipHarmonyDependencyCheck);
 
             foreach (var mod in _allMods)
             {

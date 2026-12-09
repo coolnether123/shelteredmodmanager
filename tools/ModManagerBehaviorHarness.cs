@@ -49,6 +49,14 @@ internal static class ModManagerBehaviorHarness
             Run("missing configured game path is retained", MissingConfiguredGame);
             Run("mod updates preserve runtime files and prune verified backups", RuntimeFilesAndBackups);
             Run("malformed load order leaves Manager startup usable", MalformedLoadOrderStartup);
+            foreach (bool dark in new bool[] { true, false })
+            {
+                string theme = dark ? " (dark)" : " (light)";
+                Run("About first visit uses the active theme" + theme, delegate { AboutFirstVisit(dark); });
+                Run("Settings first visit fills the viewport" + theme, delegate { SettingsFirstVisit(dark); });
+                Run("Nexus Installed first visit shows dependency status" + theme, delegate { NexusInstalledFirstVisit(dark); });
+                Run("Mod manager first visit builds the list after refreshing" + theme, delegate { ModManagerFirstVisit(dark); });
+            }
             Run("a failed close save still disposes Manager polling", FailedCloseSave);
             Run("Nexus display versions do not reject verified packages", NexusDisplayVersion);
             Run("Nexus migration uses manifest IDs and respects explicit Nexus metadata", NexusMigrationMapping);
@@ -2228,6 +2236,114 @@ internal static class ModManagerBehaviorHarness
             using (var locked = new FileStream(ini, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
                 Call(form, "MainForm_FormClosing", form, new FormClosingEventArgs(CloseReason.UserClosing, false));
             Check(Field(form, "_nexusProtocolPollTimer") == null && !timer.Enabled, "settings write failure bypassed polling cleanup");
+        }
+    }
+
+    private static void AboutFirstVisit(bool dark)
+    {
+        ManagerTheme.Use(dark);
+        ThemePalette palette = ManagerTheme.Current;
+        using (var tab = new AboutTab())
+        {
+            tab.ApplyTheme(dark);
+            Call(tab, "OnLoad", EventArgs.Empty);
+            foreach (string name in new string[] { "_descriptionBox", "_creditsBox" })
+            {
+                var box = (RichTextBox)Field(tab, name);
+                Check(box.BackColor == palette.Surface && box.ForeColor == palette.Text,
+                    name + " did not use the active palette");
+            }
+            foreach (string name in new string[] { "_issuesLink", "_nexusModsLink", "_nexusManagerLink" })
+                Check(((LinkLabel)Field(tab, name)).LinkColor == palette.AccentText, name + " did not use the active link color");
+        }
+    }
+
+    private static void SettingsFirstVisit(bool dark)
+    {
+        ManagerTheme.Use(dark);
+        using (var tab = new SettingsTab())
+        {
+            tab.Initialize(new AppSettings { DarkMode = dark, EnableNexusIntegration = false });
+            tab.ApplyTheme(dark);
+            tab.Size = new System.Drawing.Size(1100, 700);
+            Call(tab, "OnLoad", EventArgs.Empty);
+            tab.PerformLayout();
+
+            var viewport = (Panel)Field(tab, "_scrollPanel");
+            var content = (Panel)Field(tab, "_contentPanel");
+            int expectedWidth = viewport.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 8;
+            Check(expectedWidth > 740 && content.Width == expectedWidth,
+                "first-visit content width was " + content.Width + ", expected " + expectedWidth);
+        }
+    }
+
+    private static void NexusInstalledFirstVisit(bool dark)
+    {
+        WithDeferredModFixture(dark, delegate(Form form, string mods)
+        {
+            var managerTab = (ModManagerTab)Field(form, "_modManagerTab");
+            Check(Field(managerTab, "_modList") == null, "Mod manager already built its view");
+
+            var nexus = (NexusModsTab)Field(form, "_nexusTab");
+            Call(nexus, "OnLoad", EventArgs.Empty);
+            Call(Field(nexus, "_installedModeButton"), "OnClick", EventArgs.Empty);
+            var list = (ListBox)Field(nexus, "_primaryList");
+            Check(list.Items.Count == 1, "Installed did not show the fixture mod");
+            list.SelectedIndex = 0;
+            var description = (RichTextBox)Field(Field(nexus, "_detailsPanel"), "_descriptionBox");
+            Check(description.Text.Contains("Status:") && description.Text.Contains("tester.absent"),
+                "Installed details did not show the missing dependency");
+            Check(Field(managerTab, "_modList") == null, "Nexus opened the Mod manager view");
+        });
+    }
+
+    private static void ModManagerFirstVisit(bool dark)
+    {
+        WithDeferredModFixture(dark, delegate(Form form, string mods)
+        {
+            var managerTab = (ModManagerTab)Field(form, "_modManagerTab");
+            WriteModFolder(Path.Combine(mods, "dependent"), "tester.dependent", "Updated on disk", "1.0", null);
+
+            // Hidden fixtures run the WinForms Load and tab selection steps explicitly.
+            Call(managerTab, "OnLoad", EventArgs.Empty);
+            var beforeRefresh = (ModSwitchList)Field(managerTab, "_modList");
+            Check(beforeRefresh == null || ((ListBox)Field(beforeRefresh, "_list")).Items.Count == 0,
+                "first visit built a stale list before the tab selection refresh");
+
+            var tabs = (TabControl)Field(form, "_tabControl");
+            var page = (TabPage)Field(form, "_modManagerPage");
+            int refreshes = 0;
+            managerTab.NexusSyncCompleted += delegate { refreshes++; };
+            tabs.SelectedTab = page;
+            if (refreshes == 0)
+                Call(form, "TabControl_SelectedIndexChanged", tabs, EventArgs.Empty);
+            var list = (ModSwitchList)Field(managerTab, "_modList");
+            Check(refreshes == 1 && list != null, "first selection did not refresh once");
+            list.SelectMod("tester.dependent");
+            Check(list.SelectedMod != null && list.SelectedMod.DisplayName == "Updated on disk" &&
+                list.SelectedMod.Status == ModStatus.Ok, "first list did not use the fresh scan and validation");
+        });
+    }
+
+    private static void WithDeferredModFixture(bool dark, Action<Form, string> check)
+    {
+        string mods, ini;
+        using (var form = ManagerFixture("first-visit", out mods, out ini))
+        {
+            ((AppSettings)Field(form, "_settings")).DarkMode = dark;
+            WriteModFolder(Path.Combine(mods, "dependent"), "tester.dependent", "Needs a mod", "1.0", new string[] { "tester.absent" });
+            new LoadOrderService().SaveOrder(mods, new string[] { "tester.dependent" });
+            IntPtr handle = form.Handle;
+            Call(form, "MainForm_Load", form, EventArgs.Empty);
+            try
+            {
+                check(form, mods);
+            }
+            finally
+            {
+                ((System.Windows.Forms.Timer)Field(form, "_restartPollTimer")).Dispose();
+                ((System.Windows.Forms.Timer)Field(form, "_nexusProtocolPollTimer")).Dispose();
+            }
         }
     }
 

@@ -59,7 +59,10 @@ namespace Manager.Views
         protected override void OnLoad(EventArgs e)
         {
             if (_titleLabel == null)
+            {
                 InitializeComponent();
+                ApplyTheme(_isDarkMode);
+            }
             base.OnLoad(e);
         }
 

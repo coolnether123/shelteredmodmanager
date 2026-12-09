@@ -1033,9 +1033,9 @@ namespace Manager
             {
                 _tabSelectionTiming = null;
                 // Refresh mods when switching to mod manager tab
-                if (_tabControl.SelectedTab == _modManagerPage && _settings.IsModsPathValid)
+                if (_tabControl.SelectedTab == _modManagerPage)
                 {
-                    _modManagerTab.RefreshMods();
+                    _modManagerTab.RefreshOnTabSelected();
                 }
                 else if (_tabControl.SelectedTab == _nexusPage)
                 {

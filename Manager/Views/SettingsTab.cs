@@ -229,7 +229,7 @@ namespace Manager.Views
             Controls.Add(_scrollPanel);
             _contentPanel.ResumeLayout(false);
             _scrollPanel.ResumeLayout(false);
-            ResumeLayout(false);
+            ResumeLayout(true);
             UpdateDynamicLayout();
         }
 
