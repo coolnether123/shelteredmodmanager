@@ -1201,6 +1201,11 @@ internal static class ModManagerBehaviorHarness
         Check(!NexusVersionComparer.IsRemoteNewer(mod.Version, "1.1.5"), "fixture must sort higher than the port");
         Check(legacy && NexusVersionComparer.IsUpdateAvailable(mod.Version, "1.1.5", legacy), "the port was suppressed");
         Check(!NexusVersionComparer.IsUpdateAvailable(mod.Version, "1.1.5", false), "a 2.0 package was offered a downgrade");
+        mod.TargetsLegacyApi = legacy;
+        Check(mod.NeedsApiMigration, "a blocked legacy mod should show the migration action");
+        typeof(ApiCompatibilityReport).GetProperty("RunsInLegacyMode").SetValue(mod.ApiCompatibility, true, null);
+        Check(!mod.NeedsApiMigration && NexusVersionComparer.IsUpdateAvailable(mod.Version, "1.1.5", mod.TargetsLegacyApi),
+            "a compatible legacy mod should offer the port without requiring an update");
     }
 
     private static void NexusRejectsLegacyArchives()

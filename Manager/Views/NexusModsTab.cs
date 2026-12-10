@@ -2595,7 +2595,7 @@ namespace Manager.Views
             details.NexusRemoteUpdatedAtUtc = local.NexusRemoteUpdatedAtUtc;
             details.NexusRemoteSummary = local.NexusRemoteSummary;
             details.HasUpdateAvailable = local.HasUpdateAvailable;
-            details.NeedsApiMigration = local.NeedsApiMigration;
+            details.TargetsLegacyApi = local.TargetsLegacyApi;
             if (local.DependsOn != null) details.DependsOn = local.DependsOn;
             if (local.LoadAfter != null) details.LoadAfter = local.LoadAfter;
             if (local.LoadBefore != null) details.LoadBefore = local.LoadBefore;

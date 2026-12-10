@@ -1520,7 +1520,7 @@ namespace Manager.Views
                 if (mod == null) continue;
 
                 // The same lookup supplies the Find update link, including registry mappings.
-                mod.NeedsApiMigration = ApiCompatibilityService.TargetsLegacyLine(mod);
+                mod.TargetsLegacyApi = ApiCompatibilityService.TargetsLegacyLine(mod);
                 mod.HasUpdateAvailable = false;
                 var reference = _nexusResolver.Resolve(mod, fallbackDomain);
                 if (reference != null && reference.IsValid)
@@ -1629,7 +1629,7 @@ namespace Manager.Views
                             mod.NexusRemoteUpdatedAtUtc = GetEffectiveRemoteUpdatedAt(remote, prereleaseFile, mod.NexusRemoteVersion);
                             mod.NexusPageUrl = remote.GetPageUrl();
 
-                            bool updateAvailable = NexusVersionComparer.IsUpdateAvailable(mod.Version, mod.NexusRemoteVersion, mod.NeedsApiMigration);
+                            bool updateAvailable = NexusVersionComparer.IsUpdateAvailable(mod.Version, mod.NexusRemoteVersion, mod.TargetsLegacyApi);
                             mod.HasUpdateAvailable = updateAvailable;
                             if (updateAvailable)
                             {
@@ -1841,7 +1841,7 @@ namespace Manager.Views
             mod.NexusPageUrl = !string.IsNullOrEmpty(cached.PageUrl)
                 ? cached.PageUrl
                 : "https://www.nexusmods.com/" + reference.GameDomain + "/mods/" + reference.ModId;
-            mod.HasUpdateAvailable = NexusVersionComparer.IsUpdateAvailable(mod.Version, cached.RemoteVersion, mod.NeedsApiMigration);
+            mod.HasUpdateAvailable = NexusVersionComparer.IsUpdateAvailable(mod.Version, cached.RemoteVersion, mod.TargetsLegacyApi);
         }
 
         private void CacheNexusState(ModItem mod, NexusModReference reference)
