@@ -107,27 +107,34 @@ namespace Manager
                 string dllName = Path.GetFileName(modDllPath);
 
                 var references = new List<AssemblyName>();
-                byte[] image = File.ReadAllBytes(modDllPath);
-                ModAssemblyMetadata.ReadReferences(image, references);
-
-                foreach (var reference in references)
+                using (var stream = File.OpenRead(modDllPath))
+                using (var reader = new BinaryReader(stream))
                 {
-                    if (!IsKnownApiAssembly(reference.Name))
-                        continue;
-
-                    int count;
-                    string failure = null;
-                    bool legacyMode = compatibility != null &&
-                        ModAssemblyMetadata.IsLegacyReference(reference.Name, reference.Version.Major) &&
-                        compatibility.TryCheck(image, reference, out count, out failure);
-                    results.Add(new ModAssemblyVersion
+                    ModAssemblyMetadata.ReadApiReferences(reader, references);
+                    byte[] image = null;
+                    foreach (var reference in references)
                     {
-                        RunsInLegacyMode = legacyMode,
-                        UnresolvedReference = failure,
-                        DllName = dllName,
-                        ApiName = reference.Name,
-                        ApiVersion = reference.Version != null ? reference.Version.ToString() : null
-                    });
+                        string failure = null;
+                        bool legacyMode = false;
+                        if (compatibility != null && reference.Name.Equals("ModAPI", StringComparison.OrdinalIgnoreCase)
+                            && reference.Version.Major == 1)
+                        {
+                            if (image == null)
+                            {
+                                stream.Position = 0;
+                                image = reader.ReadBytes(checked((int)stream.Length));
+                            }
+                            legacyMode = compatibility.TryCheck(image, reference, out _, out failure);
+                        }
+                        results.Add(new ModAssemblyVersion
+                        {
+                            RunsInLegacyMode = legacyMode,
+                            UnresolvedReference = failure,
+                            DllName = dllName,
+                            ApiName = reference.Name,
+                            ApiVersion = reference.Version.ToString()
+                        });
+                    }
                 }
             }
             catch (Exception ex)
@@ -253,12 +260,6 @@ namespace Manager
             }
 
             return null;
-        }
-
-        private static bool IsKnownApiAssembly(string assemblyName)
-        {
-            return string.Equals(assemblyName, "ModAPI", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(assemblyName, "ShelteredAPI", StringComparison.OrdinalIgnoreCase);
         }
     }
 }

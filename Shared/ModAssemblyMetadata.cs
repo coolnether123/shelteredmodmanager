@@ -12,6 +12,7 @@ namespace Smm.Shared
     {
         private readonly BinaryReader _reader;
         private readonly bool _readContract;
+        private readonly bool _apiReferencesOnly;
         private readonly uint[] _rows = new uint[64];
         private readonly long[] _tableStarts = new long[45];
         private long _stringsStart, _stringsEnd, _blobStart, _blobEnd, _guidStart, _guidEnd;
@@ -36,10 +37,16 @@ namespace Smm.Shared
                 return new ModAssemblyMetadata(reader, false).ReadImage(references);
         }
 
-        private ModAssemblyMetadata(BinaryReader reader, bool readContract = true)
+        internal static bool ReadApiReferences(BinaryReader reader, List<AssemblyName> references)
+        {
+            return new ModAssemblyMetadata(reader, false, true).ReadImage(references);
+        }
+
+        private ModAssemblyMetadata(BinaryReader reader, bool readContract = true, bool apiReferencesOnly = false)
         {
             _reader = reader;
             _readContract = readContract;
+            _apiReferencesOnly = apiReferencesOnly;
         }
 
         private bool ReadImage(List<AssemblyName> references)
@@ -181,15 +188,21 @@ namespace Smm.Shared
             for (uint i = 1; i <= _rows[assemblyRef]; i++)
             {
                 OpenRow(assemblyRef, i);
-                var version = new Version(_reader.ReadUInt16(), _reader.ReadUInt16(), _reader.ReadUInt16(), _reader.ReadUInt16());
+                int major = _reader.ReadUInt16();
+                int minor = _reader.ReadUInt16();
+                int build = _reader.ReadUInt16();
+                int revision = _reader.ReadUInt16();
                 uint flags = _reader.ReadUInt32();
                 uint key = ReadIndex(_blob);
                 string name = StringAt(ReadIndex(_strings));
                 if (name.Length == 0)
                     throw InvalidImage();
-                var reference = new AssemblyName { Name = name, Version = version };
+                bool modApi = string.Equals(name, "ModAPI", StringComparison.OrdinalIgnoreCase);
+                if (_apiReferencesOnly && !modApi && !string.Equals(name, "ShelteredAPI", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var reference = new AssemblyName { Name = name, Version = new Version(major, minor, build, revision) };
                 if (key != 0 && (_readContract ||
-                    (version.Major == 1 && string.Equals(name, "ModAPI", StringComparison.OrdinalIgnoreCase))))
+                    (major == 1 && modApi)))
                 {
                     if ((flags & 1) != 0)
                         reference.SetPublicKey(BlobAt(key));

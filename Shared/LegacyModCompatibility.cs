@@ -38,7 +38,7 @@ namespace Smm.Shared
             {
                 lock (_sync)
                 {
-                    if (_apiImage == null || !_loadedModule.HasValue)
+                    if (_apiImage == null)
                     {
                         byte[] apiImage = File.ReadAllBytes(_apiPath);
                         if (!ModAssemblyMetadata.IsCompatibilityTarget(apiImage, _loadedModule))

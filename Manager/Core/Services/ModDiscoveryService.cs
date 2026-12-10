@@ -13,7 +13,7 @@ namespace Manager.Core.Services
     public class ModDiscoveryService
     {
         private readonly ApiCompatibilityService _apiCompatibilityService;
-        private readonly LegacyModCompatibility _legacyCompatibility;
+        private readonly string _modApiPath;
 
         public ModDiscoveryService(string installedModApiVersion)
         {
@@ -26,8 +26,7 @@ namespace Manager.Core.Services
         public ModDiscoveryService(Dictionary<string, string> installedApiVersions, string modApiPath = null)
         {
             _apiCompatibilityService = new ApiCompatibilityService(installedApiVersions);
-            if (!string.IsNullOrEmpty(modApiPath))
-                _legacyCompatibility = new LegacyModCompatibility(modApiPath);
+            _modApiPath = modApiPath;
         }
 
         /// <summary>
@@ -45,6 +44,7 @@ namespace Manager.Core.Services
                 // The duplicate check already read About.json for every mod folder.
                 var metadata = new Dictionary<string, DuplicateModGuard.ModMetadata>(StringComparer.Ordinal);
                 string[] directories = DuplicateModGuard.Shared.ScanForDiscovery(modsRootPath, metadata);
+                var compatibility = CreateLegacyCompatibilityCheck();
                 foreach (var dir in directories)
                 {
                     var folderName = Path.GetFileName(dir);
@@ -53,7 +53,7 @@ namespace Manager.Core.Services
                     if (ModPackageSafety.IsReservedModFolderName(folderName))
                         continue;
 
-                    var mod = DiscoverMod(dir, metadata[dir]);
+                    var mod = DiscoverMod(dir, metadata[dir], compatibility);
                     if (mod != null)
                     {
                         mods.Add(mod);
@@ -80,7 +80,7 @@ namespace Manager.Core.Services
                 
                 bool hasAbout = ModAboutReader.TryLoad(modPath, out about, out normalizedId, out displayName, out previewPath);
 
-                return CreateMod(modPath, hasAbout ? about : null, previewPath);
+                return CreateMod(modPath, hasAbout ? about : null, previewPath, CreateLegacyCompatibilityCheck());
             }
             catch (Exception ex)
             {
@@ -89,12 +89,18 @@ namespace Manager.Core.Services
             }
         }
 
-        private ModItem DiscoverMod(string modPath, DuplicateModGuard.ModMetadata metadata)
+        private LegacyModCompatibility CreateLegacyCompatibilityCheck()
+        {
+            // Share the runtime DLL snapshot within a refresh and re-read it on the next refresh.
+            return string.IsNullOrEmpty(_modApiPath) ? null : new LegacyModCompatibility(_modApiPath);
+        }
+
+        private ModItem DiscoverMod(string modPath, DuplicateModGuard.ModMetadata metadata, LegacyModCompatibility compatibility)
         {
             try
             {
                 return CreateMod(modPath, metadata != null ? metadata.About : null,
-                    metadata != null ? metadata.PreviewPath : null);
+                    metadata != null ? metadata.PreviewPath : null, compatibility);
             }
             catch (Exception ex)
             {
@@ -103,10 +109,10 @@ namespace Manager.Core.Services
             }
         }
 
-        private ModItem CreateMod(string modPath, ModTypes.ModAboutInfo about, string previewPath)
+        private ModItem CreateMod(string modPath, ModTypes.ModAboutInfo about, string previewPath, LegacyModCompatibility compatibility)
         {
             ModItem mod = about != null ? ModItem.FromAbout(about, modPath, previewPath) : CreateFallbackMod(modPath);
-            CheckModApiCompatibility(mod);
+            CheckModApiCompatibility(mod, compatibility);
             return mod;
         }
 
@@ -123,11 +129,11 @@ namespace Manager.Core.Services
             return mod;
         }
 
-        private void CheckModApiCompatibility(ModItem mod)
+        private void CheckModApiCompatibility(ModItem mod, LegacyModCompatibility compatibility)
         {
             try
             {
-                var assemblies = AssemblyVersionChecker.ScanModAssemblies(mod.RootPath, _legacyCompatibility);
+                var assemblies = AssemblyVersionChecker.ScanModAssemblies(mod.RootPath, compatibility);
                 var report = _apiCompatibilityService.Evaluate(assemblies, mod.DeclaredModApiVersion, mod.DeclaredShelteredApiVersion);
                 mod.ApiCompatibility = report;
 
