@@ -188,6 +188,9 @@ namespace ModAPI.Core
                 opts.AllowStructReturns = Context.Settings.GetBool("allowStructReturns", false);
             }
 
+            opts.AllowLegacyStackSizeGetter = Context != null && Context.Mod != null
+                && Context.Mod.CompatibilityMode == ModCompatibilityMode.Legacy122;
+
             opts.OnResult = delegate(object member, string reason)
             {
                 try

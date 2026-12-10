@@ -48,6 +48,7 @@ namespace ModAPI.Harmony
             public bool AllowDebugPatches;
             public bool AllowDangerousPatches;
             public bool AllowStructReturns;
+            internal bool AllowLegacyStackSizeGetter;
             public string[] Before;
             public string[] After;
             public int? Priority;
@@ -183,12 +184,29 @@ namespace ModAPI.Harmony
                     options.OnResult?.Invoke((object)m, "skipped: sensitive target requires [Dangerous]");
                     throw new InvalidOperationException("Sensitive target requires [Dangerous].");
                 }
-                if (!options.AllowStructReturns && IsStructReturn(m) && !HasDangerousAttribute(patchType))
+                if (!options.AllowStructReturns && IsStructReturn(m) && !HasDangerousAttribute(patchType)
+                    && !AllowsLegacyStackSizeGetter(patchType, m, options))
                 {
                     options.OnResult?.Invoke((object)m, "skipped: struct-return target not allowed");
                     throw new InvalidOperationException("Struct-return target not allowed.");
                 }
             }
+        }
+
+        private static bool AllowsLegacyStackSizeGetter(Type patchType, MethodBase target, PatchOptions options)
+        {
+            // 1.2.2 missed this declarative target because Harmony stores the
+            // target in HarmonyPatch.info. Its Int32 return needs no struct buffer.
+            var getter = target as MethodInfo;
+            return options.AllowLegacyStackSizeGetter && getter != null && getter.DeclaringType != null
+                && !getter.IsStatic && getter.IsSpecialName && getter.ReturnType == typeof(int)
+                && getter.Name == "get_StackSize" && getter.GetParameters().Length == 0
+                && getter.DeclaringType.FullName == "ItemDefinition"
+                && getter.DeclaringType.Assembly.GetName().Name == "Assembly-CSharp"
+                && patchType.FullName == "BiggerStacks.StackSizePatch"
+                && patchType.Assembly.GetName().Name == "BiggerStacks"
+                && patchType.Assembly.GetReferencedAssemblies().Any(reference =>
+                    reference.Name == "ModAPI" && reference.Version.Major == 1);
         }
 
         public static void PatchAll(HarmonyLib.Harmony h, Assembly asm, IPluginContext ctx)
