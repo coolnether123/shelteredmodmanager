@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Manager.Core.Models;
+using Smm.Shared;
 
 namespace Manager.Core.Services
 {
@@ -12,6 +13,7 @@ namespace Manager.Core.Services
     public class ModDiscoveryService
     {
         private readonly ApiCompatibilityService _apiCompatibilityService;
+        private readonly LegacyModCompatibility _legacyCompatibility;
 
         public ModDiscoveryService(string installedModApiVersion)
         {
@@ -21,9 +23,11 @@ namespace Manager.Core.Services
             _apiCompatibilityService = new ApiCompatibilityService(installedVersions);
         }
 
-        public ModDiscoveryService(Dictionary<string, string> installedApiVersions)
+        public ModDiscoveryService(Dictionary<string, string> installedApiVersions, string modApiPath = null)
         {
             _apiCompatibilityService = new ApiCompatibilityService(installedApiVersions);
+            if (!string.IsNullOrEmpty(modApiPath))
+                _legacyCompatibility = new LegacyModCompatibility(modApiPath);
         }
 
         /// <summary>
@@ -123,7 +127,7 @@ namespace Manager.Core.Services
         {
             try
             {
-                var assemblies = AssemblyVersionChecker.ScanModAssemblies(mod.RootPath);
+                var assemblies = AssemblyVersionChecker.ScanModAssemblies(mod.RootPath, _legacyCompatibility);
                 var report = _apiCompatibilityService.Evaluate(assemblies, mod.DeclaredModApiVersion, mod.DeclaredShelteredApiVersion);
                 mod.ApiCompatibility = report;
 

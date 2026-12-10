@@ -430,14 +430,7 @@ namespace Manager.Controls
             UpdateNexusStatus(mod);
 
             // Description
-            if (!string.IsNullOrEmpty(mod.Description))
-            {
-                _descriptionBox.Text = BuildDescriptionText(mod);
-            }
-            else
-            {
-                _descriptionBox.Text = BuildDescriptionText(mod);
-            }
+            _descriptionBox.Text = BuildDescriptionText(mod);
 
             LayoutDetailContent();
         }
@@ -481,7 +474,10 @@ namespace Manager.Controls
                 return "Not declared";
 
             if (report.Severity == ApiCompatibilitySeverity.Error)
-                return "Needs mod update";
+                return report.RequiresSmm2Update ? report.Summary : "Needs mod update";
+
+            if (report.RunsInLegacyMode)
+                return Smm.Shared.LegacyModCompatibility.RunningMessage;
 
             if (report.Severity == ApiCompatibilitySeverity.Warning)
                 return "May need update";
@@ -489,7 +485,7 @@ namespace Manager.Controls
             return "Compatible";
         }
 
-        private static string BuildDescriptionText(ModItem mod)
+        private string BuildDescriptionText(ModItem mod)
         {
             string description = !string.IsNullOrEmpty(mod.Description)
                 ? mod.Description.Trim()
@@ -498,7 +494,12 @@ namespace Manager.Controls
             if (!string.IsNullOrEmpty(mod.StatusMessage))
                 description += Environment.NewLine + Environment.NewLine + "Status: " + mod.StatusMessage;
 
-            if (mod.ApiCompatibility == null || mod.ApiCompatibility.Messages.Count == 0)
+            if (ShowTechnicalDetails && !string.IsNullOrEmpty(mod.ApiCompatibility?.UnresolvedReference))
+                description += Environment.NewLine + Environment.NewLine +
+                    "First unresolved reference: " + mod.ApiCompatibility.UnresolvedReference;
+
+            if (mod.ApiCompatibility == null || mod.ApiCompatibility.Messages.Count == 0 ||
+                (mod.ApiCompatibility.RunsInLegacyMode && mod.ApiCompatibility.Messages.Count == 1))
                 return description;
 
             string text = description + Environment.NewLine + Environment.NewLine + "Compatibility:";
@@ -751,7 +752,10 @@ namespace Manager.Controls
                 {
                     _idLabel.Visible = value;
                     if (_currentMod != null)
+                    {
                         UpdateDependencies(_currentMod);
+                        _descriptionBox.Text = BuildDescriptionText(_currentMod);
+                    }
                 }
                 LayoutDetailContent();
             }

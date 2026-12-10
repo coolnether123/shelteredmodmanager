@@ -176,6 +176,15 @@
     <Compile Include="Core\Security\NexusOAuthTokenProtector.cs" />
     <Compile Include="Core\Services\SettingsService.cs" />
     <Compile Include="Core\Services\ApiCompatibilityService.cs" />
+    <Compile Include="..\Shared\ModAssemblySignatures.cs">
+      <Link>Shared\ModAssemblySignatures.cs</Link>
+    </Compile>
+    <Compile Include="..\Shared\ModAssemblyContract.cs">
+      <Link>Shared\ModAssemblyContract.cs</Link>
+    </Compile>
+    <Compile Include="..\Shared\LegacyModCompatibility.cs">
+      <Link>Shared\LegacyModCompatibility.cs</Link>
+    </Compile>
     <Compile Include="..\Shared\ModAssemblyMetadata.cs">
       <Link>Shared\ModAssemblyMetadata.cs</Link>
     </Compile>

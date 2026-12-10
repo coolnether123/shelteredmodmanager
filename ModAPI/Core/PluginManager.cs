@@ -426,16 +426,26 @@ namespace ModAPI.Core
             return IsRuntimeApiCompatible(entry, out reason) && TryInspectAssemblies(entry, null, out reason);
         }
 
+        private static class LegacyCompatibility
+        {
+            private static readonly Assembly Api = typeof(PluginManager).Assembly;
+            internal static readonly LegacyModCompatibility Check =
+                new LegacyModCompatibility(Api.Location, Api.ManifestModule.ModuleVersionId);
+        }
+
         private static bool TryInspectAssemblies(ModEntry entry, List<KeyValuePair<string, byte[]>> images, out string reason)
         {
             reason = null;
             string path = entry.AssembliesPath;
+            int legacyReferences = 0;
+            bool legacy = false;
             try
             {
                 string[] dllFiles;
                 try { dllFiles = Directory.GetFiles(path, "*.dll", SearchOption.AllDirectories); }
                 catch (DirectoryNotFoundException) { return true; } // Data-only mod.
 
+                Array.Sort(dllFiles, StringComparer.OrdinalIgnoreCase);
                 foreach (string dllPath in dllFiles)
                 {
                     path = dllPath;
@@ -454,9 +464,16 @@ namespace ModAPI.Core
                     {
                         if (!ModAssemblyMetadata.IsLegacyReference(reference.Name, reference.Version.Major))
                             continue;
-                        reason = ModAssemblyMetadata.LegacyUpdateMessage + " (" + Path.GetFileName(dllPath)
-                            + " references " + reference.Name + " " + reference.Version + ").";
-                        return false;
+                        int count;
+                        string failure;
+                        if (!LegacyCompatibility.Check.TryCheck(image, reference, out count, out failure))
+                        {
+                            reason = ModAssemblyMetadata.LegacyUpdateMessage + " (" + Path.GetFileName(dllPath)
+                                + " references " + reference.Name + " " + reference.Version + "). First unresolved reference: " + failure;
+                            return false;
+                        }
+                        legacy = true;
+                        legacyReferences += count;
                     }
                     if (images != null)
                         images.Add(new KeyValuePair<string, byte[]>(dllPath, image));
@@ -468,6 +485,12 @@ namespace ModAPI.Core
                 return false;
             }
 
+            if (images != null && legacy)
+            {
+                entry.CompatibilityMode = ModCompatibilityMode.Legacy122;
+                MMLog.WriteInfo("PrepareAssemblies: mod '" + SafeEntryId(entry)
+                    + "' is running in compatibility mode (" + legacyReferences + " references checked).");
+            }
             return true;
         }
 

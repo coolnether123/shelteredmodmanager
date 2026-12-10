@@ -6,12 +6,17 @@ using System.Text;
 
 namespace Smm.Shared
 {
-    // The shipping projects target .NET 3.5. Read the PE/CLI AssemblyRef table
+    // The shipping projects target .NET 3.5. Read PE/CLI metadata
     // directly so inspecting a mod never gives its image to the assembly loader.
-    internal sealed class ModAssemblyMetadata
+    internal sealed partial class ModAssemblyMetadata
     {
         private readonly BinaryReader _reader;
+        private readonly bool _readContract;
         private readonly uint[] _rows = new uint[64];
+        private readonly long[] _tableStarts = new long[45];
+        private long _stringsStart, _stringsEnd, _blobStart, _blobEnd, _guidStart, _guidEnd;
+        private long _sections;
+        private int _sectionCount;
         private int _strings;
         private int _guid;
         private int _blob;
@@ -28,12 +33,13 @@ namespace Smm.Shared
         public static bool ReadReferences(byte[] image, List<AssemblyName> references)
         {
             using (var reader = new BinaryReader(new MemoryStream(image)))
-                return new ModAssemblyMetadata(reader).ReadImage(references);
+                return new ModAssemblyMetadata(reader, false).ReadImage(references);
         }
 
-        private ModAssemblyMetadata(BinaryReader reader)
+        private ModAssemblyMetadata(BinaryReader reader, bool readContract = true)
         {
             _reader = reader;
+            _readContract = readContract;
         }
 
         private bool ReadImage(List<AssemblyName> references)
@@ -46,11 +52,11 @@ namespace Smm.Shared
             if (_reader.ReadUInt32() != 0x4550)
                 throw InvalidImage();
             _reader.ReadUInt16(); // Machine
-            int sectionCount = _reader.ReadUInt16();
+            _sectionCount = _reader.ReadUInt16();
             Seek(pe + 20, 2, _reader.BaseStream.Length);
             int optionalSize = _reader.ReadUInt16();
             long optional = pe + 24;
-            long sections = optional + optionalSize;
+            long sections = _sections = optional + optionalSize;
             Seek(optional, 2, sections);
             int magic = _reader.ReadUInt16();
             if (magic != 0x10b && magic != 0x20b)
@@ -67,11 +73,11 @@ namespace Smm.Shared
             if (cliRva == 0 || cliSize < 16)
                 throw InvalidImage();
 
-            long cli = MapRva(sections, sectionCount, cliRva, 16);
+            long cli = MapRva(sections, _sectionCount, cliRva, 16);
             Seek(cli + 8, 8, _reader.BaseStream.Length);
             uint metadataRva = _reader.ReadUInt32();
             uint metadataSize = _reader.ReadUInt32();
-            long metadata = MapRva(sections, sectionCount, metadataRva, metadataSize);
+            long metadata = MapRva(sections, _sectionCount, metadataRva, metadataSize);
             ReadMetadata(metadata, metadataSize, references);
             return true;
         }
@@ -126,6 +132,16 @@ namespace Smm.Shared
                     strings = streamStart;
                     stringsEnd = streamStart + streamSize;
                 }
+                else if (name == "#Blob")
+                {
+                    _blobStart = streamStart;
+                    _blobEnd = streamStart + streamSize;
+                }
+                else if (name == "#GUID")
+                {
+                    _guidStart = streamStart;
+                    _guidEnd = streamStart + streamSize;
+                }
                 Seek(next, 0, end);
             }
             if (tables == 0 || strings == 0)
@@ -149,29 +165,42 @@ namespace Smm.Shared
             if ((heaps & 0x40) != 0) // Extra data in uncompressed metadata
                 Seek(_reader.BaseStream.Position + 4, 0, tablesEnd);
 
+            _stringsStart = strings;
+            _stringsEnd = stringsEnd;
             const int assemblyRef = 35;
             long rowStart = _reader.BaseStream.Position;
-            for (int table = 0; table < assemblyRef; table++)
-                rowStart += (long)_rows[table] * RowWidth(table);
-
-            int rowWidth = 12 + 2 * _blob + 2 * _strings;
-            Seek(rowStart, (long)rowWidth * _rows[assemblyRef], tablesEnd);
-            for (uint i = 0; i < _rows[assemblyRef]; i++)
+            int tableCount = _readContract ? _tableStarts.Length : assemblyRef + 1;
+            for (int table = 0; table < tableCount; table++)
             {
-                Seek(rowStart + i * (long)rowWidth, rowWidth, tablesEnd);
+                _tableStarts[table] = rowStart;
+                if (_rows[table] != 0)
+                    rowStart += (long)_rows[table] * RowWidth(table);
+            }
+            Seek(rowStart, 0, tablesEnd);
+
+            for (uint i = 1; i <= _rows[assemblyRef]; i++)
+            {
+                OpenRow(assemblyRef, i);
                 var version = new Version(_reader.ReadUInt16(), _reader.ReadUInt16(), _reader.ReadUInt16(), _reader.ReadUInt16());
-                Seek(_reader.BaseStream.Position + 4 + _blob, _strings, tablesEnd);
-                uint nameIndex = _strings == 2 ? _reader.ReadUInt16() : _reader.ReadUInt32();
-                Seek(strings + nameIndex, 1, stringsEnd);
-                string name = ReadString(stringsEnd);
+                uint flags = _reader.ReadUInt32();
+                uint key = ReadIndex(_blob);
+                string name = StringAt(ReadIndex(_strings));
                 if (name.Length == 0)
                     throw InvalidImage();
-                references.Add(new AssemblyName { Name = name, Version = version });
+                var reference = new AssemblyName { Name = name, Version = version };
+                if (key != 0 && (_readContract ||
+                    (version.Major == 1 && string.Equals(name, "ModAPI", StringComparison.OrdinalIgnoreCase))))
+                {
+                    if ((flags & 1) != 0)
+                        reference.SetPublicKey(BlobAt(key));
+                    else
+                        reference.SetPublicKeyToken(BlobAt(key));
+                }
+                references.Add(reference);
             }
         }
 
-        // ECMA-335 II.22. The tables are stored in ID order. Only widths
-        // before AssemblyRef are needed to locate its rows.
+        // ECMA-335 II.22. The tables are stored in ID order.
         private int RowWidth(int table)
         {
             switch (table)
@@ -212,6 +241,16 @@ namespace Smm.Shared
                 case 32: return 16 + _blob + 2 * _strings; // Assembly
                 case 33: return 4; // AssemblyProcessor
                 case 34: return 12; // AssemblyOS
+                case 35: return 12 + 2 * _blob + 2 * _strings; // AssemblyRef
+                case 36: return 4 + Index(35); // AssemblyRefProcessor
+                case 37: return 12 + Index(35); // AssemblyRefOS
+                case 38: return 4 + _strings + _blob; // File
+                case 39: return 8 + 2 * _strings + Coded(2, 38, 35, 39); // ExportedType
+                case 40: return 8 + _strings + Coded(2, 38, 35, 39); // ManifestResource
+                case 41: return 2 * Index(2); // NestedClass
+                case 42: return 4 + Coded(1, 2, 6) + _strings; // GenericParam
+                case 43: return Coded(1, 6, 10) + _blob; // MethodSpec
+                case 44: return Index(42) + Coded(2, 2, 1, 27); // GenericParamConstraint
                 default: throw InvalidImage();
             }
         }
@@ -228,6 +267,51 @@ namespace Smm.Shared
                 if (_rows[table] >= limit)
                     return 4;
             return 2;
+        }
+
+        private void OpenRow(int table, uint row)
+        {
+            if (row == 0 || row > _rows[table])
+                throw InvalidImage();
+            int width = RowWidth(table);
+            _reader.BaseStream.Position = _tableStarts[table] + (row - 1) * (long)width;
+        }
+
+        private uint ReadIndex(int width)
+        {
+            return width == 2 ? _reader.ReadUInt16() : _reader.ReadUInt32();
+        }
+
+        private string StringAt(uint offset)
+        {
+            Seek(_stringsStart + offset, 1, _stringsEnd);
+            return ReadString(_stringsEnd);
+        }
+
+        private byte[] BlobAt(uint offset)
+        {
+            if (_blobStart == 0)
+                throw InvalidImage();
+            Seek(_blobStart + offset, 1, _blobEnd);
+            uint size = ReadCompressed(_reader, out _);
+            Seek(_reader.BaseStream.Position, size, _blobEnd);
+            return _reader.ReadBytes((int)size);
+        }
+
+        private static uint ReadCompressed(BinaryReader reader, out int bits)
+        {
+            uint first = reader.ReadByte();
+            bits = 7;
+            if ((first & 0x80) == 0)
+                return first;
+            bits = 14;
+            if ((first & 0xc0) == 0x80)
+                return ((first & 0x3f) << 8) | reader.ReadByte();
+            bits = 29;
+            if ((first & 0xe0) == 0xc0)
+                return ((first & 0x1f) << 24) | ((uint)reader.ReadByte() << 16) |
+                    ((uint)reader.ReadByte() << 8) | reader.ReadByte();
+            throw InvalidImage();
         }
 
         private string ReadString(long end)

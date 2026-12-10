@@ -53,6 +53,8 @@ namespace Manager.Core.Models
         public string RequirementSummary { get; set; }
         public string Summary { get; set; }
         public bool RequiresSmm2Update { get; internal set; }
+        public bool RunsInLegacyMode { get; internal set; }
+        public string UnresolvedReference { get; internal set; }
 
         public bool IsCompatible
         {

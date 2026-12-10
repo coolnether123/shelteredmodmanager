@@ -16,6 +16,9 @@ namespace Manager
             public string DllName;
             public string ApiName;
             public string ApiVersion;
+            internal bool RunsInLegacyMode;
+            internal string UnresolvedReference;
+            internal string InspectionFailure;
         }
 
         /// <summary>
@@ -92,25 +95,35 @@ namespace Manager
         /// </summary>
         public static List<ModAssemblyVersion> GetModApiReferences(string modDllPath)
         {
+            return GetModApiReferences(modDllPath, null);
+        }
+
+        private static List<ModAssemblyVersion> GetModApiReferences(string modDllPath, LegacyModCompatibility compatibility)
+        {
             var results = new List<ModAssemblyVersion>();
 
             try
             {
-                if (!File.Exists(modDllPath))
-                    return results;
-
                 string dllName = Path.GetFileName(modDllPath);
 
                 var references = new List<AssemblyName>();
-                ModAssemblyMetadata.ReadReferences(File.ReadAllBytes(modDllPath), references);
+                byte[] image = File.ReadAllBytes(modDllPath);
+                ModAssemblyMetadata.ReadReferences(image, references);
 
                 foreach (var reference in references)
                 {
                     if (!IsKnownApiAssembly(reference.Name))
                         continue;
 
+                    int count;
+                    string failure = null;
+                    bool legacyMode = compatibility != null &&
+                        ModAssemblyMetadata.IsLegacyReference(reference.Name, reference.Version.Major) &&
+                        compatibility.TryCheck(image, reference, out count, out failure);
                     results.Add(new ModAssemblyVersion
                     {
+                        RunsInLegacyMode = legacyMode,
+                        UnresolvedReference = failure,
                         DllName = dllName,
                         ApiName = reference.Name,
                         ApiVersion = reference.Version != null ? reference.Version.ToString() : null
@@ -120,6 +133,8 @@ namespace Manager
             catch (Exception ex)
             {
                 Console.WriteLine($"[AssemblyVersionChecker] Error reading API references from {Path.GetFileName(modDllPath)}: {ex.Message}");
+                if (compatibility != null)
+                    results.Add(new ModAssemblyVersion { InspectionFailure = Path.GetFileName(modDllPath) + ": " + ex.Message });
             }
 
             return results;
@@ -158,6 +173,11 @@ namespace Manager
         /// <returns>List of ModAssemblyVersion structs</returns>
         public static List<ModAssemblyVersion> ScanModAssemblies(string modPath)
         {
+            return ScanModAssemblies(modPath, null);
+        }
+
+        internal static List<ModAssemblyVersion> ScanModAssemblies(string modPath, LegacyModCompatibility compatibility)
+        {
             var results = new List<ModAssemblyVersion>();
 
             try
@@ -183,7 +203,7 @@ namespace Manager
                         continue;
                     }
 
-                    var references = GetModApiReferences(dllPath);
+                    var references = GetModApiReferences(dllPath, compatibility);
                     if (references.Count == 0)
                     {
                         results.Add(new ModAssemblyVersion { DllName = fileName, ApiName = string.Empty, ApiVersion = string.Empty });
@@ -197,6 +217,8 @@ namespace Manager
             catch (Exception ex)
             {
                 Console.WriteLine($"[AssemblyVersionChecker] Error scanning assemblies in {modPath}: {ex.Message}");
+                if (compatibility != null)
+                    results.Add(new ModAssemblyVersion { InspectionFailure = ex.Message });
             }
 
             return results;

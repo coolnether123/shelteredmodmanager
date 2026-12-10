@@ -226,7 +226,7 @@ namespace Manager
                 installedApiVersions = DetectInstalledApiVersions(_settings);
             ApplyInstalledApiVersions(_settings, installedApiVersions);
 
-            _discoveryService = new ModDiscoveryService(installedApiVersions);
+            _discoveryService = new ModDiscoveryService(installedApiVersions, GetRuntimeModApiPath(_settings));
             RecreateNexusService();
         }
 
@@ -244,6 +244,13 @@ namespace Manager
             {
                 return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             }
+        }
+
+        private static string GetRuntimeModApiPath(AppSettings settings)
+        {
+            if (settings == null || !settings.IsGamePathValid)
+                return null;
+            return Path.Combine(Path.Combine(Path.GetDirectoryName(settings.GamePath), "SMM"), "ModAPI.dll");
         }
 
         private static void ApplyInstalledApiVersions(AppSettings settings, Dictionary<string, string> versions)
@@ -1100,7 +1107,7 @@ namespace Manager
                 ApplyInstalledApiVersions(_settings, installedApiVersions);
                 
                 // Recreate discovery service with new version
-                _discoveryService = new ModDiscoveryService(installedApiVersions);
+                _discoveryService = new ModDiscoveryService(installedApiVersions, GetRuntimeModApiPath(_settings));
                 _modManagerTab.Initialize(_discoveryService, _orderService, _settings, _nexusService);
                 _nexusTab.Initialize(_nexusService, _settings, APP_VERSION);
                 _nexusUploadTab.Initialize(_nexusService, _settings);
@@ -2257,7 +2264,7 @@ namespace Manager
             {
                 var installedApiVersions = DetectInstalledApiVersions(_settings);
                 ApplyInstalledApiVersions(_settings, installedApiVersions);
-                _discoveryService = new ModDiscoveryService(installedApiVersions);
+                _discoveryService = new ModDiscoveryService(installedApiVersions, GetRuntimeModApiPath(_settings));
             }
 
             RecreateNexusService();

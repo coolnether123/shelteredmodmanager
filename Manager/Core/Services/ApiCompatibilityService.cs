@@ -27,16 +27,14 @@ namespace Manager.Core.Services
         {
             var report = new ApiCompatibilityReport();
             var distinct = new Dictionary<string, ApiRequirement>(StringComparer.OrdinalIgnoreCase);
+            string inspectionFailure = null;
 
             if (assemblyReferences != null)
             {
                 foreach (var reference in assemblyReferences)
                 {
+                    inspectionFailure = inspectionFailure ?? reference.InspectionFailure;
                     if (string.IsNullOrEmpty(reference.ApiName) || string.IsNullOrEmpty(reference.ApiVersion))
-                        continue;
-
-                    string key = reference.ApiName + "|" + reference.ApiVersion + "|" + reference.DllName;
-                    if (distinct.ContainsKey(key))
                         continue;
 
                     var requirement = EvaluateRequirement(reference.ApiName, reference.ApiVersion, reference.DllName);
@@ -44,9 +42,24 @@ namespace Manager.Core.Services
                     if (TryGetMajorVersion(reference.ApiVersion, out majorVersion) &&
                         ModAssemblyMetadata.IsLegacyReference(reference.ApiName, majorVersion))
                     {
-                        report.RequiresSmm2Update = true;
-                        requirement.Severity = ApiCompatibilitySeverity.Error;
-                        requirement.Message = string.Empty;
+                        if (reference.RunsInLegacyMode)
+                            report.RunsInLegacyMode = true;
+                        else
+                        {
+                            report.RequiresSmm2Update = true;
+                            if (report.UnresolvedReference == null)
+                                report.UnresolvedReference = reference.UnresolvedReference;
+                            requirement.Severity = ApiCompatibilitySeverity.Error;
+                            requirement.Message = string.Empty;
+                        }
+                    }
+                    string key = reference.ApiName + "|" + reference.ApiVersion + "|" + reference.DllName;
+                    ApiRequirement existing;
+                    if (distinct.TryGetValue(key, out existing))
+                    {
+                        if (requirement.Severity > existing.Severity)
+                            existing.Severity = requirement.Severity;
+                        continue;
                     }
                     distinct[key] = requirement;
                     report.Requirements.Add(requirement);
@@ -58,6 +71,14 @@ namespace Manager.Core.Services
             AddDeclaredRequirement(report, ModApiName, declaredModApiVersion);
             AddDeclaredRequirement(report, ShelteredApiName, declaredShelteredApiVersion);
 
+            if (report.RunsInLegacyMode && inspectionFailure != null)
+            {
+                report.RequiresSmm2Update = true;
+                report.UnresolvedReference = report.UnresolvedReference ?? inspectionFailure;
+            }
+            report.RunsInLegacyMode &= !report.RequiresSmm2Update && report.IsCompatible;
+            if (report.RunsInLegacyMode)
+                report.AddMessage(ApiCompatibilitySeverity.Info, LegacyModCompatibility.RunningMessage);
             PopulateSummaries(report);
             return report;
         }

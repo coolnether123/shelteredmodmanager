@@ -3,6 +3,12 @@ using ModAPI.Spine;
 
 namespace ModAPI.Core
 {
+    public enum ModCompatibilityMode
+    {
+        None,
+        Legacy122
+    }
+
     /// <summary>
     /// Descriptor for a single discovered mod folder and its parsed metadata.
     /// </summary>
@@ -22,6 +28,7 @@ namespace ModAPI.Core
         public string AssembliesPath;
         /// <summary>Parsed About.json payload.</summary>
         public ModAbout About;
+        public ModCompatibilityMode CompatibilityMode { get; internal set; }
         
         /// <summary>
         /// Reference to the mod's settings provider if it supports the Spine configuration framework.
