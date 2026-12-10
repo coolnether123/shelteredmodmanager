@@ -43,7 +43,7 @@ namespace Manager.Core.Services
             new Entry(3, "Coolnether123.TradingAmount"),
             new Entry(4, "coolnether123.Lifespan"),
             new Entry(5, "coolnether123.BunkerRandomLocation"),
-            // Alias: unverified against the distributed ZIP.
+            // Confirmed in the public Family Expansion 1.0.1 archive.
             new Entry(6, "com.procreation.framework", "coolnether123.FamilyExpansion"),
             new Entry(7, "Coolnether123.ShelteredVanillaFixes"),
             new Entry(8, "coolnether123.betteraiqueue"),

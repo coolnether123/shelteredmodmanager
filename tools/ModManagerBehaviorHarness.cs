@@ -132,6 +132,7 @@ internal static class ModManagerBehaviorHarness
             Run("mods with missing metadata or reserved names are refused", InstallRefusesBadMods);
             Run("folders already in the mods folder are refused", InstallRefusesInsideModsFolder);
             Run("replacing asks first, keeps a backup and can be declined", InstallReplace);
+            Run("a locally installed Family Expansion port replaces its public alias", InstallLocalMigrationAlias);
             Run("a different mod in the target folder is never overwritten", InstallFolderCollision);
             Run("a failed replace leaves the installed mod intact", InstallRollbackOnLockedFile);
             Run("interrupted local swap restores the previous mod on startup", RecoverLocalSwap);
@@ -2067,6 +2068,44 @@ internal static class ModManagerBehaviorHarness
         Check(!Directory.Exists(Path.Combine(mods, "Beds Renamed")), "a second copy was made");
         Check(replaced.BackupPath != null && File.Exists(Path.Combine(replaced.BackupPath, "old.txt")), "no backup of the old version");
         Check(new ModDiscoveryService((string)null).DiscoverMods(mods).Count == 1, "backup shows up as a mod");
+    }
+
+    private static void InstallLocalMigrationAlias()
+    {
+        const string oldId = "coolnether123.familyexpansion";
+        const string newId = "com.procreation.framework";
+        string mods = NewDir("local-family-alias");
+        string family = Path.Combine(mods, "Family Expansion");
+        WriteApiAbout(family, oldId, "1.0.1", "1.2.2.0");
+        Directory.CreateDirectory(Path.Combine(family, "Assemblies"));
+        File.WriteAllBytes(Path.Combine(family, "Assemblies/LegacyFixture.dll"), LegacyPluginBytes());
+        File.WriteAllText(Path.Combine(family, "player-data.txt"), "keep me");
+
+        string zip = Path.Combine(_root, "local-family-alias.zip");
+        WriteZip(zip, false, "Family Expansion/About/About.json", ApiAbout(newId, "1.1.0", "2.0.0.0"));
+        string orderPath = Path.Combine(mods, "loadorder.json");
+        File.WriteAllText(orderPath, "{invalid order");
+        string before = TreeSignature(family);
+        string id, error;
+        Check(Install(zip, mods, true, out id, out error) == null && !String.IsNullOrEmpty(error),
+            "invalid load order did not stop replacement");
+        SameText(before, TreeSignature(family), "old package restored");
+        SameText("{invalid order", File.ReadAllText(orderPath), "load order bytes preserved");
+        File.Delete(orderPath);
+
+        var order = new LoadOrderService();
+        order.SaveOrder(mods, new string[] { "first", oldId, "last" });
+        bool asked = false;
+        NexusInstallResult result = Installer().InstallLocalPackage(zip, mods, delegate(string name, string path)
+        {
+            asked = path == family;
+            return true;
+        }, out id, out error);
+        Check(asked && result != null && result.InstalledPath == family && id == newId, "replacement failed: " + error);
+        Same(new string[] { "first", newId, "last" }, order.ReadOrder(mods), "load order preserved");
+        Check(File.Exists(Path.Combine(family, "player-data.txt")) &&
+            !File.Exists(Path.Combine(family, "Assemblies/LegacyFixture.dll")) &&
+            File.Exists(Path.Combine(result.BackupPath, "Assemblies/LegacyFixture.dll")), "data or DLL backup missing");
     }
 
     private static void InstallFolderCollision()

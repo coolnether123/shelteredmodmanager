@@ -424,7 +424,7 @@ namespace Manager.Core.Services
         /// Installs a mod the user dropped on the manager: a .zip or a mod
         /// folder. It goes through the same checks as Nexus installs (About.json,
         /// reserved names, duplicate IDs, backup and rollback). When a mod with
-        /// the same ID is installed, <paramref name="confirmReplace"/> is asked
+        /// the same ID or a known migration alias is installed, <paramref name="confirmReplace"/> is asked
         /// with the mod's name and installed folder; returning false cancels
         /// with no error.
         /// </summary>
@@ -493,17 +493,36 @@ namespace Manager.Core.Services
                 }
 
                 RecoverPendingLocalInstalls(modsPath);
-                NexusInstallTargetContext targetContext = null;
                 string existingPath = FindInstalledModFolder(modsPath, modId);
+                NexusInstallTargetContext targetContext = null;
                 if (existingPath != null)
+                    targetContext = new NexusInstallTargetContext
+                    {
+                        ExpectedLocalModId = modId,
+                        ExistingInstalledPath = existingPath
+                    };
+                else
                 {
-                    if (confirmReplace == null || !confirmReplace(about.name, existingPath))
-                        return null;
-                    targetContext = new NexusInstallTargetContext();
-                    targetContext.ExpectedLocalModId = modId;
-                    targetContext.ExistingInstalledPath = existingPath;
+                    NexusMigrationRegistry.Entry migration;
+                    if (NexusMigrationRegistry.TryGet(modId, out migration) && migration.MatchesPackageId(modId) &&
+                        migration.HistoricalAlias != null)
+                    {
+                        var incoming = new NexusReferenceResolver().Resolve(ModItem.FromAbout(about, modRoot, null), migration.GameDomain);
+                        if (incoming != null && migration.MatchesPage(incoming.GameDomain, incoming.ModId) &&
+                            !TryFindMigrationTarget(modsPath, migration, out targetContext, out errorMessage))
+                            return null;
+                    }
                 }
 
+                if (targetContext != null)
+                {
+                    existingPath = targetContext.ExistingInstalledPath;
+                    if (confirmReplace == null || !confirmReplace(about.name, existingPath))
+                        return null;
+                }
+                string replacedId = targetContext != null &&
+                    !string.Equals(targetContext.ExpectedLocalModId, modId, StringComparison.OrdinalIgnoreCase)
+                    ? targetContext.ExpectedLocalModId : null;
                 string folderName = SanitizeFolderName(IsSameDirectory(modRoot, sourceRoot) && !isFolder
                     ? FirstNonEmpty(about.id, about.name, "Mod")
                     : Path.GetFileName(modRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)));
@@ -519,12 +538,13 @@ namespace Manager.Core.Services
                         errorMessage = "A mod already uses the folder name \"" + folderName + "\". Refresh the mod list and try again.";
                         return null;
                     }
-                    if (!ModPackageSafety.ValidateInstallTarget(modsPath, targetPath, modId, targetContext, out errorMessage))
+                    if (!ModPackageSafety.ValidateInstallTarget(modsPath, targetPath, modId, targetContext, out errorMessage,
+                        replacedId != null ? modId : null))
                         return null;
-                    bool migrating = IsLegacyTarget(targetPath);
+                    bool migrating = replacedId != null || IsLegacyTarget(targetPath);
                     if (!ApiCompatibilityService.ValidateInstallPackage(modRoot, about, migrating, out errorMessage))
                         return null;
-                    if (!PublishLocalPackage(modRoot, modsPath, targetPath, migrating, out backupPath, out errorMessage))
+                    if (!PublishLocalPackage(modRoot, modsPath, targetPath, migrating, replacedId, modId, out backupPath, out errorMessage))
                         return null;
                     PruneModBackups(backupPath, modId);
                 }
@@ -547,7 +567,7 @@ namespace Manager.Core.Services
             }
         }
 
-        private static bool PublishLocalPackage(string source, string modsPath, string target, bool migrating,
+        private static bool PublishLocalPackage(string source, string modsPath, string target, bool migrating, string replacedId, string modId,
             out string backup, out string error)
         {
             backup = null;
@@ -556,6 +576,7 @@ namespace Manager.Core.Services
             string attempt = Path.Combine(stagingRoot, LocalSwapPrefix + Guid.NewGuid().ToString("N"));
             string payload = Path.Combine(attempt, "payload");
             bool preserveJournal = false;
+            bool published = false;
             try
             {
                 EnsureOrdinaryDirectory(stagingRoot);
@@ -579,6 +600,9 @@ namespace Manager.Core.Services
                 }
 
                 Directory.Move(payload, target);
+                published = true;
+                if (replacedId != null)
+                    new LoadOrderService().ReplaceModId(modsPath, replacedId, modId);
                 preserveJournal = false;
                 return true;
             }
@@ -589,6 +613,8 @@ namespace Manager.Core.Services
                 {
                     try
                     {
+                        if (published)
+                            Directory.Move(target, payload);
                         Directory.Move(backup, target);
                         preserveJournal = false;
                     }
