@@ -31,7 +31,8 @@ namespace Manager.Controls
                 ControlStyles.OptimizedDoubleBuffer |
                 ControlStyles.ResizeRedraw,
                 true);
-            SizeMode = TabSizeMode.Normal;
+            SizeMode = TabSizeMode.Fixed;
+            Multiline = true;
         }
 
         public TabStripStyle StripStyle
@@ -63,8 +64,10 @@ namespace Manager.Controls
             {
                 if (TabCount == 0 || !IsHandleCreated)
                     return ItemSize.Height + 4;
-                Rectangle first = GetTabRect(0);
-                return first.Bottom + 2;
+                int bottom = 0;
+                for (int i = 0; i < TabCount; i++)
+                    bottom = Math.Max(bottom, GetTabRect(i).Bottom);
+                return bottom + 2;
             }
         }
 
@@ -86,13 +89,14 @@ namespace Manager.Controls
                 e.Graphics.DrawLine(line, 0, stripHeight - 1, Width, stripHeight - 1);
 
             for (int i = 0; i < TabCount; i++)
-                PaintTab(e.Graphics, i, palette, stripHeight);
+                PaintTab(e.Graphics, i, palette);
         }
 
-        private void PaintTab(Graphics graphics, int index, ThemePalette palette, int stripHeight)
+        private void PaintTab(Graphics graphics, int index, ThemePalette palette)
         {
             Rectangle bounds = GetTabRect(index);
-            bounds = new Rectangle(bounds.X, 0, bounds.Width, stripHeight - 1);
+            if (bounds.Width < 12 || bounds.Height < 8)
+                return;
             bool selected = index == SelectedIndex;
             bool hover = index == _hoverIndex && !selected;
 
@@ -107,8 +111,9 @@ namespace Manager.Controls
                 textColor = palette.TextDisabled;
             TabPage page = TabPages[index];
             TextFormatFlags flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
-                TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
-            Rectangle textBounds = new Rectangle(bounds.X, bounds.Y + 2, bounds.Width, bounds.Height - UnderlineHeight);
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+            Rectangle textBounds = new Rectangle(bounds.X + 4, bounds.Y + 2,
+                bounds.Width - 8, bounds.Height - UnderlineHeight - 2);
             TextRenderer.DrawText(graphics, page.Text, Font, textBounds, textColor, flags);
 
             if (selected)
@@ -118,7 +123,7 @@ namespace Manager.Controls
                     graphics.FillRectangle(
                         underline,
                         bounds.X + 6,
-                        stripHeight - 1 - UnderlineHeight,
+                        bounds.Bottom - UnderlineHeight,
                         Math.Max(0, bounds.Width - 12),
                         UnderlineHeight);
                 }
@@ -169,6 +174,18 @@ namespace Manager.Controls
             Invalidate();
         }
 
+        protected override void OnFontChanged(EventArgs e)
+        {
+            base.OnFontChanged(e);
+            UpdateTabSize();
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            UpdateTabSize();
+        }
+
         protected override void OnGotFocus(EventArgs e)
         {
             base.OnGotFocus(e);
@@ -186,7 +203,36 @@ namespace Manager.Controls
             base.OnControlAdded(e);
             TabPage page = e.Control as TabPage;
             if (page != null)
-                page.TextChanged += delegate { Invalidate(); };
+                page.TextChanged += TabTextChanged;
+            UpdateTabSize();
+        }
+
+        protected override void OnControlRemoved(ControlEventArgs e)
+        {
+            TabPage page = e.Control as TabPage;
+            if (page != null)
+                page.TextChanged -= TabTextChanged;
+            base.OnControlRemoved(e);
+        }
+
+        private void TabTextChanged(object sender, EventArgs e)
+        {
+            UpdateTabSize();
+            Invalidate();
+        }
+
+        private void UpdateTabSize()
+        {
+            if (!IsHandleCreated || TabCount == 0)
+                return;
+
+            int textWidth = 0;
+            foreach (TabPage page in TabPages)
+                textWidth = Math.Max(textWidth, TextRenderer.MeasureText(page.Text, Font).Width);
+
+            Size size = new Size(textWidth + Font.Height + 14, Font.Height + 15);
+            if (ItemSize != size)
+                ItemSize = size;
         }
     }
 }

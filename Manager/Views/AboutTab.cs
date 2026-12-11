@@ -91,14 +91,14 @@ namespace Manager.Views
                 Dock = DockStyle.Top,
                 Margin = new Padding(0, 0, 0, 14)
             };
-            _titleLabel = UiFactory.Heading("Sheltered Mod Manager", 18f);
+            _titleLabel = UiFactory.Heading("About", 18f);
             _versionLabel = UiFactory.Text("Version " + _appVersion, ThemeRole.Muted, 10f, false);
             _authorLabel = UiFactory.Text("Maintained by " + _author, ThemeRole.Default, 10f, false);
             header.Controls.Add(_titleLabel, 0, 0);
             header.Controls.Add(_versionLabel, 0, 1);
             header.Controls.Add(_authorLabel, 0, 2);
 
-            CardPanel about = new CardPanel("About this manager", null);
+            CardPanel about = new CardPanel("Sheltered Mod Manager", null);
             about.FillsHeight = true;
             about.Dock = DockStyle.Fill;
             about.Margin = new Padding(0, 0, 14, 0);
@@ -131,8 +131,8 @@ namespace Manager.Views
 
             CardPanel links = new CardPanel("Resources and community", null);
             links.Dock = DockStyle.Top;
-            _issuesLink = CreateLinkLabel("GitHub Issues", IssuesLink_LinkClicked);
-            _nexusModsLink = CreateLinkLabel("Nexus Mods - Sheltered", NexusModsLink_LinkClicked);
+            _issuesLink = CreateLinkLabel("Report a problem on GitHub", IssuesLink_LinkClicked);
+            _nexusModsLink = CreateLinkLabel("Browse Sheltered mods on Nexus", NexusModsLink_LinkClicked);
             _nexusManagerLink = CreateLinkLabel("Sheltered Mod Manager on Nexus", NexusManagerLink_LinkClicked);
             links.AddBody(_issuesLink);
             links.AddBody(_nexusModsLink);

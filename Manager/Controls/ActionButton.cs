@@ -52,6 +52,8 @@ namespace Manager.Controls
             get { return _kind; }
             set
             {
+                if (_kind == value)
+                    return;
                 _kind = value;
                 Invalidate();
             }
@@ -70,6 +72,8 @@ namespace Manager.Controls
             get { return _isToggle; }
             set
             {
+                if (_isToggle == value)
+                    return;
                 _isToggle = value;
                 AccessibleRole = value ? AccessibleRole.CheckButton : AccessibleRole.Default;
                 Invalidate();
@@ -156,7 +160,38 @@ namespace Manager.Controls
         protected override void OnLostFocus(EventArgs e)
         {
             base.OnLostFocus(e);
+            _pressed = false;
             Invalidate();
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (!Capture && _pressed)
+            {
+                _pressed = false;
+                Invalidate();
+            }
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Space && !_pressed)
+            {
+                _pressed = true;
+                Invalidate();
+            }
+        }
+
+        protected override void OnKeyUp(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Space && _pressed)
+            {
+                _pressed = false;
+                Invalidate();
+            }
+            base.OnKeyUp(e);
         }
 
         protected override void OnTextChanged(EventArgs e)

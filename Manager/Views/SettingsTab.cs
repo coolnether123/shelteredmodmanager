@@ -45,6 +45,13 @@ namespace Manager.Views
         // Scroll host + inner content surface that every section is placed on.
         private Panel _scrollPanel;
         private Panel _contentPanel;
+        private bool _initializingView;
+
+        private void SettingsFieldLayoutChanged(object sender, EventArgs e)
+        {
+            if (!_suppressEvents)
+                UpdateDynamicLayout();
+        }
 
         // 1. Appearance
         private Label _themeLabel;
@@ -140,12 +147,21 @@ namespace Manager.Views
         {
             if (_scrollPanel == null)
             {
-                InitializeComponent();
-                SetupSaveDebounce();
-                WireEvents();
-                SetFirstRunActions(_hasFirstRunBackup, _hasImportedFolders);
-                LoadFromSettings();
-                ApplyTheme(_isDarkMode);
+                _initializingView = true;
+                try
+                {
+                    InitializeComponent();
+                    SetupSaveDebounce();
+                    WireEvents();
+                    SetFirstRunActions(_hasFirstRunBackup, _hasImportedFolders);
+                    LoadFromSettings();
+                    ApplyTheme(_isDarkMode);
+                }
+                finally
+                {
+                    _initializingView = false;
+                }
+                UpdateDynamicLayout();
             }
             base.OnLoad(e);
         }
@@ -224,13 +240,18 @@ namespace Manager.Views
             BuildActionControls();
 
             AddSectionControlsToContentPanel();
+            foreach (Control control in _contentPanel.Controls)
+                control.FontChanged += SettingsFieldLayoutChanged;
+            _nexusAccountSummaryLabel.TextChanged += SettingsFieldLayoutChanged;
+            _nexusDownloadSummaryLabel.TextChanged += SettingsFieldLayoutChanged;
+            _nexusOAuthSignInButton.TextChanged += SettingsFieldLayoutChanged;
+            _nexusOAuthSignOutButton.TextChanged += SettingsFieldLayoutChanged;
 
             _scrollPanel.Controls.Add(_contentPanel);
             Controls.Add(_scrollPanel);
             _contentPanel.ResumeLayout(false);
             _scrollPanel.ResumeLayout(false);
             ResumeLayout(true);
-            UpdateDynamicLayout();
         }
 
         // 1. Appearance
@@ -265,6 +286,7 @@ namespace Manager.Views
 
             _autoCondenseCombo = new ThemedComboBox();
             _autoCondenseCombo.Font = new Font("Segoe UI", 10f);
+            _autoCondenseCombo.Width = 240;
             _autoCondenseCombo.DropDownStyle = ComboBoxStyle.DropDownList;
             _autoCondenseCombo.Items.AddRange(new object[] { "Ask each time", "Always organize", "Never organize" });
             _autoCondenseCombo.SelectedIndex = 0;
@@ -279,7 +301,7 @@ namespace Manager.Views
             _saveBackupRetentionCombo.DropDownStyle = ComboBoxStyle.DropDownList;
             _saveBackupRetentionCombo.Items.AddRange(new object[] { "Keep limited snapshots", "No automatic backups", "Keep all snapshots" });
             _saveBackupRetentionCombo.SelectedIndex = 0;
-            _helpToolTip.SetToolTip(_saveBackupRetentionCombo, "Controls automatic pre-overwrite save snapshots stored under Mods/ModAPI/Backups/Saves.");
+            _helpToolTip.SetToolTip(_saveBackupRetentionCombo, "Choose how many backups to keep before the game overwrites a save.");
 
             _saveBackupRetentionCountLabel = new Label();
             _saveBackupRetentionCountLabel.Text = "Backups per save";
@@ -377,7 +399,7 @@ namespace Manager.Views
             // Update-channel opt-in: lives with Nexus (not Developer) because it
             // changes which Nexus files surface as available updates.
             _includeNexusPrereleaseCheckBox = new ThemedCheckBox();
-            _includeNexusPrereleaseCheckBox.Text = "Include Nexus beta/prerelease files in update checks";
+            _includeNexusPrereleaseCheckBox.Text = "Include Nexus prereleases when checking for updates";
             _includeNexusPrereleaseCheckBox.Font = new Font("Segoe UI", 10f);
             _includeNexusPrereleaseCheckBox.AutoSize = true;
             _helpToolTip.SetToolTip(_includeNexusPrereleaseCheckBox, "Also inspect Nexus file versions so beta/prerelease uploads can appear as updates.");
@@ -527,7 +549,7 @@ namespace Manager.Views
             _resetButton.FlatStyle = FlatStyle.Flat;
 
             _resetWindowButton = new ActionButton { Kind = ActionButtonKind.Secondary };
-            _resetWindowButton.Text = "Reset manager window";
+            _resetWindowButton.Text = "Reset window layout";
             _resetWindowButton.Font = new Font("Segoe UI", 10f);
             _resetWindowButton.Size = new Size(190, 35);
             _resetWindowButton.FlatStyle = FlatStyle.Flat;
@@ -1036,11 +1058,8 @@ namespace Manager.Views
             if (!hasCredential)
                 return;
 
-            if (MessageBox.Show(
-                "Sign out of Nexus in Sheltered Mod Manager?",
-                "Nexus Sign Out",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question) != DialogResult.Yes)
+            if (!ManagerDialog.Confirm(this, "Sign out of Nexus?", "You can still browse mods and check for updates.",
+                "Sign out", ActionButtonKind.Secondary))
             {
                 return;
             }
@@ -1110,8 +1129,9 @@ namespace Manager.Views
 
         private void ResetButton_Click(object sender, EventArgs e)
         {
-            if (MessageBox.Show("Reset all settings to defaults?", "Confirm Reset",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            if (!ManagerDialog.Confirm(this, "Reset Manager settings?",
+                "Restore the default settings for the Manager.",
+                "Reset settings", ActionButtonKind.Danger))
                 return;
 
             _settings = new AppSettings();
@@ -1123,8 +1143,9 @@ namespace Manager.Views
 
         private void ResetWindowButton_Click(object sender, EventArgs e)
         {
-            if (MessageBox.Show("Reset manager window size and position to default?", "Reset Window",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            if (!ManagerDialog.Confirm(this, "Reset window layout?",
+                "Restore the default size and position of the Manager window.",
+                "Reset layout", ActionButtonKind.Secondary))
                 return;
             if (ResetWindowRequested != null)
                 ResetWindowRequested();

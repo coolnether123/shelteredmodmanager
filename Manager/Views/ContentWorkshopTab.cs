@@ -219,7 +219,7 @@ namespace Manager.Views
             ShowSection(_projectPage);
             _notice.Show(NoticeKind.Info,
                 "Name your pack and add your name as author, then add items. Nothing is written until you save.");
-            SetStatus(_autoRoot ? "New pack. It saves to " + WorkshopRoot + "." : "New project in " + folder);
+            SetStatus(_autoRoot ? "Name your pack and add yourself as the author." : "New project in " + folder);
             _modName.Focus();
             _modName.SelectAll();
         }
@@ -509,10 +509,9 @@ namespace Manager.Views
                 return;
             }
             ContentPackItem item = _project.Content.items[_itemList.SelectedIndex];
-            if (MessageBox.Show(this,
-                    "Remove \"" + ItemName(item) + "\" from this project?\r\n\r\nRecipes that make or use it will need to be updated.",
-                    "Remove item", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            if (!ManagerDialog.Confirm(this, "Remove item?",
+                "Recipes that make or use “" + ItemName(item) + "” will need to be updated.",
+                "Remove item", ActionButtonKind.Danger))
                 return;
             _loadedItemIndex = -1;
             _autoIdItems.Remove(item);
@@ -545,10 +544,9 @@ namespace Manager.Views
             if (_project == null || _recipeList.SelectedIndex < 0)
                 return;
             ContentPackRecipe recipe = _project.Content.recipes[_recipeList.SelectedIndex];
-            if (MessageBox.Show(this,
-                    "Remove the recipe for \"" + RecipeTitle(recipe) + "\"?",
-                    "Remove recipe", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            if (!ManagerDialog.Confirm(this, "Remove recipe?",
+                "Remove the recipe for “" + RecipeTitle(recipe) + "” from this pack.",
+                "Remove recipe", ActionButtonKind.Danger))
                 return;
             _loadedRecipeIndex = -1;
             _autoIdRecipes.Remove(recipe);
@@ -1076,10 +1074,8 @@ namespace Manager.Views
         {
             if (_pixelCanvas == null || !_pixelCanvas.HasUnsavedChanges)
                 return true;
-            return MessageBox.Show(this,
-                "The Icon Studio has unsaved pixels. Discard them?",
-                "Icon Studio", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+            return ManagerDialog.Confirm(this, "Discard icon edits?",
+                "The Icon Studio has unsaved changes.", "Discard edits", ActionButtonKind.Danger);
         }
 
         private void DiscardIconCanvas()
@@ -1677,8 +1673,7 @@ namespace Manager.Views
             if (_notice != null && _project != null)
                 _notice.Show(NoticeKind.Error, text);
             SetStatus(text);
-            MessageBox.Show(this, text, "Content Workshop",
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            ManagerDialog.ShowNotice(this, "Content Workshop error", text);
         }
 
         /// <summary>
@@ -1693,21 +1688,19 @@ namespace Manager.Views
 
             if (_project == null)
             {
-                return MessageBox.Show(this,
-                    "The Icon Studio has unsaved pixels. Discard them?",
-                    "Content Workshop", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                    MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+                return ConfirmDiscardIconEdits();
             }
 
-            DialogResult choice = MessageBox.Show(
-                this,
-                "Save changes to \"" + ProjectDisplayName() + "\" before continuing?" +
-                    (iconDirty ? "\r\n\r\nThis includes unsaved pixels in the Icon Studio." : string.Empty) +
-                    "\r\n\r\nYes saves, No discards the changes, Cancel keeps working.",
-                "Content Workshop",
-                MessageBoxButtons.YesNoCancel,
-                MessageBoxIcon.Warning,
-                MessageBoxDefaultButton.Button1);
+            DialogResult choice;
+            using (ManagerDialog dialog = new ManagerDialog("Content Workshop",
+                "Save changes to “" + ProjectDisplayName() + "”?",
+                iconDirty ? "This includes unsaved changes in the Icon Studio." : null))
+            {
+                dialog.AddButton("Save pack", DialogResult.Yes, ActionButtonKind.Primary);
+                dialog.AddButton("Discard changes", DialogResult.No, ActionButtonKind.Danger);
+                dialog.AddButton("Keep editing", DialogResult.Cancel, ActionButtonKind.Quiet);
+                choice = dialog.ShowDialog(this);
+            }
             if (choice == DialogResult.Cancel)
                 return false;
             if (choice == DialogResult.No)

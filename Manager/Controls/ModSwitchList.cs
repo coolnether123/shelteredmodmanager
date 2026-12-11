@@ -171,7 +171,11 @@ namespace Manager.Controls
 
         public void SetFilter(string text)
         {
-            _filter = (text ?? string.Empty).Trim();
+            string filter = (text ?? string.Empty).Trim();
+            if (string.Equals(_filter, filter, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            _filter = filter;
             Rebuild();
         }
 
@@ -310,7 +314,7 @@ namespace Manager.Controls
             else if (none)
                 _emptyLabel.Text = EmptyText;
             else
-                _emptyLabel.Text = "No mods match “" + _filter + "”.";
+                _emptyLabel.Text = "No matching mods.\r\nClear the search to see your full list.";
             _emptyLabel.Visible = none || noMatch || (_fileDropActive && none);
             _emptyLabel.ForeColor = _fileDropActive ? ManagerTheme.Current.AccentText : ManagerTheme.Current.TextMuted;
         }

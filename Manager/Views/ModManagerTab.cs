@@ -35,6 +35,7 @@ namespace Manager.Views
         private ModSwitchList _modList;
         private ModDetailsPanel _detailsPanel;
         private SearchBox _searchBox;
+        private ActionButton _installZipButton;
         private ActionButton _profileButton;
         private ActionButton _shareButton;
         private ActionButton _refreshNexusButton;
@@ -139,7 +140,6 @@ namespace Manager.Views
                 _detailsPanel.ShowTechnicalDetails = _developerMode;
                 _detailsPanel.InstalledModApiVersion = _settings != null ? _settings.InstalledModApiVersion : null;
                 ApplyTheme(_isDarkMode);
-                ShowDuplicateNotices();
                 if (_pendingAction != null)
                 {
                     _pendingAction();
@@ -149,7 +149,10 @@ namespace Manager.Views
 
             // Build from the fresh scan when possible. If it fails, keep the startup snapshot.
             if (!RefreshMods(true).HasValue && firstVisit)
+            {
+                ShowDuplicateNotices();
                 UpdateModView();
+            }
         }
 
         /// <summary>Developer mode shows technical details such as mod IDs.</summary>
@@ -205,7 +208,7 @@ namespace Manager.Views
             Font = ManagerTheme.UiFont(9f);
             _toolTip = new ToolTip { AutoPopDelay = 12000, InitialDelay = 400, ShowAlways = true };
 
-            // Toolbar: search, profiles, sharing, update check.
+            // Toolbar: search, install, profiles, sharing, and update checks.
             _searchBox = new SearchBox
             {
                 Dock = DockStyle.Fill,
@@ -214,9 +217,11 @@ namespace Manager.Views
                 Placeholder = "Search mods"
             };
             _searchBox.SetFieldName("Search mods");
+            _installZipButton = UiFactory.Button("Install ZIP…", ActionButtonKind.Primary, delegate { BrowseForMods(); });
+            _installZipButton.Margin = new Padding(0, 0, 8, 0);
             _profileButton = UiFactory.Button("Profiles ▾", ActionButtonKind.Secondary, delegate { ShowProfileMenu(); });
             _profileButton.AccessibleName = "Profiles";
-            _shareButton = UiFactory.Button("Share ▾", ActionButtonKind.Secondary, delegate { ThemedMenu.ShowBelow(_shareMenu, _shareButton); });
+            _shareButton = UiFactory.Button("Share ▾", ActionButtonKind.Secondary, delegate { ShowShareMenu(); });
             _shareButton.AccessibleName = "Share mod list";
             _refreshNexusButton = UiFactory.Button("Check for updates", ActionButtonKind.Quiet, delegate { RefreshNexusStatusAsync(true); });
             _refreshNexusButton.AccessibleName = "Check Nexus for mod updates";
@@ -228,21 +233,24 @@ namespace Manager.Views
 
             TableLayoutPanel toolbar = new TableLayoutPanel
             {
-                ColumnCount = 4,
+                ColumnCount = 5,
                 RowCount = 1,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Dock = DockStyle.Top,
                 Margin = new Padding(0, 0, 0, 10)
             };
+            toolbar.SuspendLayout();
             toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             toolbar.Controls.Add(_searchBox, 0, 0);
-            toolbar.Controls.Add(_profileButton, 1, 0);
-            toolbar.Controls.Add(_shareButton, 2, 0);
-            toolbar.Controls.Add(_refreshNexusButton, 3, 0);
+            toolbar.Controls.Add(_installZipButton, 1, 0);
+            toolbar.Controls.Add(_profileButton, 2, 0);
+            toolbar.Controls.Add(_shareButton, 3, 0);
+            toolbar.Controls.Add(_refreshNexusButton, 4, 0);
 
             _problemBanner = new NoticeBanner { Dock = DockStyle.Top, Margin = new Padding(0, 0, 0, 8) };
             _duplicateBanner = new NoticeBanner { Dock = DockStyle.Top, Margin = new Padding(0, 0, 0, 8) };
@@ -260,7 +268,7 @@ namespace Manager.Views
                 Dock = DockStyle.Fill,
                 Margin = new Padding(0),
                 AllowDrop = true,
-                EmptyText = "No mods installed yet.\r\nDrop a mod's .zip here to install it."
+                EmptyText = "No mods installed yet.\r\nChoose Install ZIP, or drop a mod ZIP here."
             };
 
             TableLayoutPanel listColumn = new TableLayoutPanel
@@ -271,6 +279,7 @@ namespace Manager.Views
                 Margin = new Padding(0),
                 Padding = new Padding(0)
             };
+            listColumn.SuspendLayout();
             listColumn.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             listColumn.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             listColumn.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -304,21 +313,13 @@ namespace Manager.Views
                 RowCount = 1,
                 Margin = new Padding(0)
             };
+            _layout.SuspendLayout();
             _layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58f));
             _layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42f));
             _layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             _layout.Controls.Add(listColumn, 0, 0);
             _layout.Controls.Add(_detailsPanel, 1, 0);
             Controls.Add(_layout);
-
-            _shareMenu = ThemedMenu.Create();
-            _shareMenu.Items.Add("Copy mod list", null, delegate { CopyModList(); });
-            _shareMenu.Items.Add("Save mod list to a file...", null, delegate { ExportModList(); });
-            _shareMenu.Items.Add(new ToolStripSeparator());
-            _shareMenu.Items.Add("Use a mod list from a file...", null, delegate { ImportModList(); });
-
-            _profileMenu = ThemedMenu.Create();
-            _profileMenu.ShowCheckMargin = true;
 
             _actionBannerTimer = new System.Windows.Forms.Timer { Interval = 12000 };
             _actionBannerTimer.Tick += delegate
@@ -327,7 +328,10 @@ namespace Manager.Views
                 if (_actionBanner.Kind != NoticeKind.Error)
                     _actionBanner.Clear();
             };
-            ResumeLayout(false);
+            toolbar.ResumeLayout(false);
+            listColumn.ResumeLayout(false);
+            _layout.ResumeLayout(false);
+            ResumeLayout(true);
         }
 
         private void WireEvents()
@@ -541,6 +545,7 @@ namespace Manager.Views
         {
             bool ready = _settings != null && _settings.IsModsPathValid;
             _refreshNexusButton.Enabled = _allMods.Count > 0 && _settings != null && _settings.EnableNexusIntegration;
+            _installZipButton.Enabled = ready;
             _profileButton.Enabled = ready;
             _shareButton.Enabled = ready;
         }
@@ -948,6 +953,25 @@ namespace Manager.Views
 
         // ------------------------------------------------------------ drop to install
 
+        private void BrowseForMods()
+        {
+            if (_settings == null || !_settings.IsModsPathValid)
+                return;
+
+            using (OpenFileDialog dialog = new OpenFileDialog())
+            {
+                dialog.Title = "Choose mods to install";
+                dialog.Filter = "Mod ZIP files (*.zip)|*.zip";
+                dialog.Multiselect = true;
+                dialog.CheckFileExists = true;
+                if (dialog.ShowDialog(FindForm()) != DialogResult.OK)
+                    return;
+
+                using (ManagerTiming.Action("Install ZIP"))
+                    InstallPackages(dialog.FileNames);
+            }
+        }
+
         private static List<string> DroppedPackages(IDataObject data)
         {
             List<string> packages = new List<string>();
@@ -1062,11 +1086,33 @@ namespace Manager.Views
             _profileButton.AccessibleName = string.IsNullOrEmpty(active) ? "Profiles" : "Profile: " + active;
         }
 
+        private void ShowShareMenu()
+        {
+            if (_shareMenu == null)
+            {
+                _shareMenu = ThemedMenu.Create();
+                _shareMenu.Items.Add("Copy mod list", null, delegate { CopyModList(); });
+                _shareMenu.Items.Add("Save mod list to a file…", null, delegate { ExportModList(); });
+                _shareMenu.Items.Add(new ToolStripSeparator());
+                _shareMenu.Items.Add("Use a mod list from a file…", null, delegate { ImportModList(); });
+            }
+
+            ThemedMenu.ShowBelow(_shareMenu, _shareButton);
+        }
+
         private void ShowProfileMenu()
         {
             if (_settings == null || !_settings.IsModsPathValid)
                 return;
-            _profileMenu.Items.Clear();
+            if (_profileMenu == null)
+            {
+                _profileMenu = ThemedMenu.Create();
+                _profileMenu.ShowCheckMargin = true;
+            }
+            else
+            {
+                _profileMenu.Items.Clear();
+            }
             string active = ActiveProfile();
             List<string> profiles = _listService.ListProfiles(_settings.ModsPath);
             foreach (string name in profiles)
@@ -1894,8 +1940,6 @@ namespace Manager.Views
             _problemBanner.ApplyTheme();
             _duplicateBanner.ApplyTheme();
             _actionBanner.ApplyTheme();
-            ThemedMenu.ApplyTheme(_shareMenu);
-            ThemedMenu.ApplyTheme(_profileMenu);
         }
     }
 }

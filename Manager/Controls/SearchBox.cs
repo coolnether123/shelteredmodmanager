@@ -13,7 +13,6 @@ namespace Manager.Controls
     {
         private TextBox _textBox;
         private Button _clearButton;
-        private Label _iconLabel;
         private string _placeholder = "Search mods...";
         private bool _showingPlaceholder = true;
         private Timer _debounceTimer;
@@ -33,15 +32,14 @@ namespace Manager.Controls
             get { return _showingPlaceholder ? string.Empty : _textBox.Text; }
             set
             {
-                if (string.IsNullOrEmpty(value))
-                {
+                if (string.Equals(SearchText, value ?? string.Empty, StringComparison.Ordinal))
+                    return;
+
+                _showingPlaceholder = false;
+                _textBox.ForeColor = ForeColor;
+                _textBox.Text = value ?? string.Empty;
+                if (!_textBox.Focused && _textBox.Text.Length == 0)
                     ShowPlaceholder();
-                }
-                else
-                {
-                    HidePlaceholder();
-                    _textBox.Text = value;
-                }
             }
         }
 
@@ -68,17 +66,6 @@ namespace Manager.Controls
             this.MinimumSize = new Size(150, 28);
             this.Padding = new Padding(0);
 
-            // Search icon
-            _iconLabel = new Label();
-            _iconLabel.Text = "Q";
-            _iconLabel.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-            _iconLabel.AutoSize = false;
-            _iconLabel.Size = new Size(24, 24);
-            _iconLabel.TextAlign = ContentAlignment.MiddleCenter;
-            _iconLabel.Location = new Point(2, 2);
-            // The magnifier is painted in OnPaint; the label stays for layout compatibility.
-            _iconLabel.Visible = false;
-
             // Text input
             _textBox = new TextBox();
             _textBox.BorderStyle = BorderStyle.None;
@@ -92,7 +79,7 @@ namespace Manager.Controls
 
             // Clear button
             _clearButton = new Button();
-            _clearButton.Text = "X";
+            _clearButton.Text = "×";
             _clearButton.FlatStyle = FlatStyle.Flat;
             _clearButton.Size = new Size(20, 20);
             _clearButton.Cursor = Cursors.Hand;
@@ -105,19 +92,22 @@ namespace Manager.Controls
             _textBox.GotFocus += delegate { Invalidate(); };
             _textBox.LostFocus += delegate { Invalidate(); };
 
-            this.Controls.Add(_iconLabel);
             this.Controls.Add(_textBox);
             this.Controls.Add(_clearButton);
 
             // Initial layout
             ShowPlaceholder();
             this.Resize += SearchBox_Resize;
+            _textBox.FontChanged += SearchBox_Resize;
+            SearchBox_Resize(this, EventArgs.Empty);
         }
 
         private void SearchBox_Resize(object sender, EventArgs e)
         {
-            _textBox.Width = this.Width - 55;
-            _clearButton.Location = new Point(this.Width - 24, 4);
+            int fieldHeight = _textBox.PreferredHeight;
+            _clearButton.Size = new Size(fieldHeight + 4, fieldHeight + 4);
+            _clearButton.Location = new Point(Width - _clearButton.Width - 3, (Height - _clearButton.Height) / 2);
+            _textBox.SetBounds(28, (Height - fieldHeight) / 2, Math.Max(0, _clearButton.Left - 31), fieldHeight);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -187,23 +177,26 @@ namespace Manager.Controls
 
         private void TextBox_KeyDown(object sender, KeyEventArgs e)
         {
-            if (e.KeyCode == Keys.Escape)
+            if (e.KeyCode == Keys.Escape && SearchText.Length > 0)
             {
                 Clear();
-                e.Handled = true;
+                e.SuppressKeyPress = true;
             }
         }
 
         private void ClearButton_Click(object sender, EventArgs e)
         {
+            _textBox.Focus();
             Clear();
         }
 
         public void Clear()
         {
-            _textBox.Text = string.Empty;
-            _clearButton.Visible = false;
-            ShowPlaceholder();
+            if (SearchText.Length == 0 && !_debounceTimer.Enabled)
+                return;
+
+            SearchText = string.Empty;
+            _debounceTimer.Stop();
             if (SearchChanged != null)
                 SearchChanged(this, string.Empty);
         }
@@ -217,9 +210,8 @@ namespace Manager.Controls
 
         private void HidePlaceholder()
         {
+            _textBox.Text = string.Empty;
             _showingPlaceholder = false;
-            if (_textBox.Text == _placeholder)
-                _textBox.Text = string.Empty;
             _textBox.ForeColor = this.ForeColor;
         }
 
@@ -233,7 +225,6 @@ namespace Manager.Controls
             this.ForeColor = palette.Text;
             _textBox.BackColor = palette.Input;
             _textBox.ForeColor = _showingPlaceholder ? palette.TextMuted : palette.Text;
-            _iconLabel.ForeColor = palette.TextMuted;
             _clearButton.BackColor = palette.Input;
             _clearButton.ForeColor = palette.TextMuted;
             _clearButton.FlatAppearance.MouseOverBackColor = palette.SurfaceHover;
