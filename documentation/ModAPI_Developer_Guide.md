@@ -2,7 +2,7 @@
 
 This guide covers the minimum host-neutral plugin model. For a packaged first mod, start with [How to Develop a Plugin](how%20to%20develop%20a%20plugin.md). For exact method shapes, use [API Signatures Reference](API_Signatures_Reference.md).
 
-Read the canonical [ModAPI/ShelteredAPI assembly boundary](README.md#assembly-boundary-canonical) before adding game-facing features. Do not copy Sheltered-specific examples into a neutral plugin unless the mod needs that assembly.
+Read the canonical [ModAPI/ShelteredAPI assembly boundary](README.md#assembly-boundary) before adding game-facing features. Do not copy Sheltered-specific examples into a neutral plugin unless the mod needs that assembly.
 
 ## What ModAPI provides
 
@@ -48,16 +48,21 @@ Keep constructors free of runtime side effects. Scene objects may not exist at s
 For settings, expose an attributed `Settings` or `Config` holder on the plugin. The loader discovers it after `Initialize(...)` and loads it before `Start(...)`. For ordinary save-scoped state, stay on the neutral persistence path:
 
 ```csharp
-public class SaveState
-{
-    public int Counter;
-}
+using ModAPI.Core;
 
-private readonly SaveState _state = new SaveState();
-
-public void Initialize(IPluginContext ctx)
+public sealed class Example
 {
-    ctx.SaveSystem.RegisterModData("state", _state);
+    public class SaveState
+    {
+        public int Counter;
+    }
+
+    private SaveState _state;
+
+    public void Initialize(IPluginContext ctx)
+    {
+        _state = ctx.SaveSystem.RegisterModData<SaveState>("state");
+    }
 }
 ```
 
@@ -70,8 +75,16 @@ Do not use Sheltered save-slot APIs merely to persist normal mod state. Use them
 Use `ModRandom` for save-replayable choices. It is the canonical neutral random service:
 
 ```csharp
-ModRandomStream encounterRandom = ModRandom.GetStream("com.mymod", "encounter-rewards");
-int rewardIndex = encounterRandom.Range(0, rewards.Count);
+using ModAPI.Core;
+
+public static class Example
+{
+    public static int ChooseRewardIndex(int rewardCount)
+    {
+        ModRandomStream encounterRandom = ModRandom.GetStream("com.mymod", "encounter-rewards");
+        return encounterRandom.Range(0, rewardCount);
+    }
+}
 ```
 
 Use a stable mod ID and feature ID for each decision family. Draws from one named stream do not advance unrelated streams. `ResetForSaveSeed(...)` restarts save-seeded streams, while deterministic save restoration resumes the stored stream states.

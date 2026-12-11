@@ -9,7 +9,7 @@ Create a C# class library that targets .NET Framework 3.5. Add references to:
 - `ModAPI.dll`;
 - `UnityEngine.dll` from the game's managed folder.
 
-Load this minimal project before adding more references. Use the [assembly boundary](README.md#assembly-boundary-canonical) when the mod needs ShelteredAPI, vanilla game types, or Harmony.
+Load this minimal project before adding more references. Use the [assembly boundary](README.md#assembly-boundary) when the mod needs ShelteredAPI, vanilla game types, or Harmony.
 
 The managed folder is usually:
 

@@ -54,7 +54,7 @@ Asset paths are relative to the scenario folder. The catalog refreshes when the 
 
 ## Choose a launch mode
 
-`LaunchSetup.Mode` accepts:
+`ScenarioLaunchSetupDefinition.Mode` accepts:
 
 - `FullSetup`, which uses the vanilla setup flow and is the default for older XML;
 - `Direct`, which skips difficulty and family customization;
@@ -126,23 +126,29 @@ using ModAPI.Scenarios;
 using ShelteredAPI.Scenarios.Definitions;
 using ShelteredAPI.Scenarios.Public;
 
-ScenarioDefinition definition =
-    ShelteredScenarioAuthoring.CreateDefinition(ScenarioBaseGameMode.Survival);
+public static class Example
+{
+    public static void WriteScenario(string filePath)
+    {
+        ScenarioDefinition definition =
+            ShelteredScenarioAuthoring.CreateDefinition(ScenarioBaseGameMode.Survival);
 
-definition.Id = "com.example.scenario.longroad";
-definition.DisplayName = "The Long Road";
-definition.Description = "Start light and keep the shelter running.";
-definition.Author = "Example Author";
-definition.Version = "1.0.0";
-definition.StartingInventory.OverrideRandomStart = true;
-definition.StartingInventory.Items.Add(
-    new ItemEntry { ItemId = "Water", Quantity = 4 });
+        definition.Id = "com.example.scenario.longroad";
+        definition.DisplayName = "The Long Road";
+        definition.Description = "Start light and keep the shelter running.";
+        definition.Author = "Example Author";
+        definition.Version = "1.0.0";
+        definition.StartingInventory.OverrideRandomStart = true;
+        definition.StartingInventory.Items.Add(
+            new ItemEntry { ItemId = "Water", Quantity = 4 });
 
-ScenarioValidationResult validation =
-    ShelteredScenarioAuthoring.ValidateDefinition(definition, filePath);
+        ScenarioValidationResult validation =
+            ShelteredScenarioAuthoring.ValidateDefinition(definition, filePath);
 
-if (validation.IsValid)
-    ShelteredScenarioAuthoring.SaveDefinition(definition, filePath);
+        if (validation.IsValid)
+            ShelteredScenarioAuthoring.SaveDefinition(definition, filePath);
+    }
+}
 ```
 
 `SaveDefinition` writes and validates a same-directory temporary file before it replaces `scenario.xml`. When replacing a file, it leaves `scenario.xml.bak`. Use `TryLoadDefinitionWithRecovery(...)` to report recovery from that backup.
@@ -179,5 +185,3 @@ Before publishing:
 4. Test with a required mod missing and with a version mismatch.
 5. Fire each trigger and resolve each win or loss condition.
 6. Restart the game and confirm that the installed catalog and saves still bind to the same scenario ID.
-
-For maintainer ownership and extension rules, see [Scenario authoring architecture](Scenario_Authoring_Architecture.md).

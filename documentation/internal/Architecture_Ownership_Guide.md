@@ -109,4 +109,4 @@ tools\test-shelteredapi-contracts.cmd
 tools\test-scenario-authoring-toggle-contracts.cmd
 ```
 
-Build the affected project and the full solution when a shared contract changes. Run serializer round trips for persisted data, UI checks for presentation changes, and the appropriate workload from [`tools/performance`](../tools/performance) or [`tools/stability`](../tools/stability) for performance-sensitive runtime work.
+Build the affected project and the full solution when a shared contract changes. Run serializer round trips for persisted data, UI checks for presentation changes, and the appropriate workload from [`tools/performance`](../../tools/performance) or [`tools/stability`](../../tools/stability) for performance-sensitive runtime work.

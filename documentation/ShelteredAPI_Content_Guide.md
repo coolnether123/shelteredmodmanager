@@ -1,6 +1,6 @@
 # ShelteredAPI content guide
 
-Use `ShelteredAPI.Content` to register items, recipes, loot, assets, and localized content. See the [assembly boundary](README.md#assembly-boundary-canonical) before you add references.
+Use `ShelteredAPI.Content` to register items, recipes, loot, assets, and localized content. See the [assembly boundary](README.md#assembly-boundary) before you add references.
 
 > Dev/API-preview warning: runtime stores and cooking stations are preview behavior in the current 2.0 line. Use them for mod-author testing, but expect small signature or behavior changes before these APIs are declared stable.
 
@@ -73,7 +73,7 @@ public class MyPlugin : IModPlugin
                 .WithResultItem("com.mymod.power_cell")
                 .WithStation(CraftStation.Workbench)
                 .WithLevel(1)
-                .WithIngredient(VanillaItems.Component, 3)
+                .WithIngredient(VanillaItems.Fuse, 3)
                 .WithIngredient(VanillaItems.Metal, 2));
     }
 }

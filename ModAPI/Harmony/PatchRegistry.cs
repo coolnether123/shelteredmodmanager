@@ -314,6 +314,15 @@ namespace ModAPI.Harmony
             }
         }
 
+        /// <summary>Applies the assembly's Harmony patch hosts using the registry defaults.</summary>
+        /// <param name="harmony">Harmony instance owned by the mod.</param>
+        /// <param name="assembly">Assembly containing the patch classes.</param>
+        /// <returns>The discovered, applied, and skipped patch hosts.</returns>
+        public static PatchApplyReport ApplyAssembly(HarmonyLib.Harmony harmony, Assembly assembly)
+        {
+            return ApplyAssembly(harmony, assembly, null);
+        }
+
         /// <summary>
         /// Discovers and applies Harmony patch hosts from the provided assembly.
         /// </summary>

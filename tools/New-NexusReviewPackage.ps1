@@ -45,8 +45,8 @@ Get-ChildItem -LiteralPath $distSmm -Recurse -File |
         New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
         Copy-Item -LiteralPath $_.FullName -Destination $target
     }
-Copy-Item -LiteralPath (Join-Path $repoRoot 'documentation\Nexus_Registration_Submission.md') -Destination (Join-Path $stageRoot 'NEXUS_REVIEW.md')
-Copy-Item -LiteralPath (Join-Path $repoRoot 'documentation\Nexus_OAuth_Implementation.md') -Destination (Join-Path $stageRoot 'NEXUS_OAUTH.md')
+Copy-Item -LiteralPath (Join-Path $repoRoot 'documentation\internal\Nexus_Registration_Submission.md') -Destination (Join-Path $stageRoot 'NEXUS_REVIEW.md')
+Copy-Item -LiteralPath (Join-Path $repoRoot 'documentation\internal\Nexus_OAuth_Implementation.md') -Destination (Join-Path $stageRoot 'NEXUS_OAUTH.md')
 
 $forbiddenTestArtifacts = Get-ChildItem -LiteralPath (Join-Path $stageRoot 'SMM') -Recurse -File |
     Where-Object { $_.Name -match '(?i)(^|[._-])(test|tests|harness)([._-]|$)' }

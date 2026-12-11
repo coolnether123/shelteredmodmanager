@@ -75,18 +75,18 @@ public sealed class MySaveState
 
 public sealed class MyPlugin : IModPlugin
 {
-    private readonly MySaveState _state = new MySaveState();
+    private MySaveState _state;
 
     public void Initialize(IPluginContext ctx)
     {
-        ctx.SaveSystem.RegisterModData("state", _state);
+        _state = ctx.SaveSystem.RegisterModData<MySaveState>("state");
     }
 
     public void Start(IPluginContext ctx) { }
 }
 ```
 
-Keep the registration key stable. The save system scopes it to the active mod and save.
+Keep the registration key stable. The save system scopes it to the active mod and save. To register an existing object or supply a migration callback, use `ISaveSystem.RegisterModData<T>` with the key, object and optional callback.
 
 ## Synchronize runtime state
 
@@ -129,7 +129,13 @@ Use `ctx.SaveSystem` for normal mod state. Use `ShelteredSaves` and `ShelteredSa
 ```csharp
 using ShelteredAPI.Saves;
 
-SaveEntry[] saves = ShelteredSaves.ListStandard(0, 20);
+public static class Example
+{
+    public static SaveEntry[] ListSaves()
+    {
+        return ShelteredSaves.ListStandard(0, 20);
+    }
+}
 ```
 
 These APIs require `ShelteredAPI.dll`.

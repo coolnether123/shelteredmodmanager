@@ -2,7 +2,7 @@
 
 `ShelteredAPI.dll` is the game-facing layer for mods that operate on Sheltered content, saves, runtime UI/input, gameplay events, actors/characters, or scenarios. The optional `ShelteredScenarioEditor.dll` is an application component, not a mod SDK dependency. Use [Core ModAPI Basics](ModAPI_Developer_Guide.md) first for a plugin that only needs neutral framework behavior.
 
-Assembly choices and the typed-escape-hatch rule are defined once in the canonical [assembly boundary](README.md#assembly-boundary-canonical). Exact method/type shapes belong in [API Signatures Reference](API_Signatures_Reference.md).
+Assembly choices and the typed-escape-hatch rule are defined once in the canonical [assembly boundary](README.md#assembly-boundary). Exact method/type shapes belong in [API Signatures Reference](API_Signatures_Reference.md).
 
 ## Facade chooser
 
@@ -39,15 +39,25 @@ Assembly choices and the typed-escape-hatch rule are defined once in the canonic
 Use `ShelteredUI` only when a feature must augment an existing game panel. `CloneElement(...)` reuses a visual template while clearing inherited listeners and button handlers by default; the returned result carries warnings for hierarchy-dependent work.
 
 ```csharp
-UICloneResult clone = ShelteredUI.CloneElement(templateButton.gameObject, rowParent);
-if (clone.Success)
+using System;
+using ShelteredAPI.UI;
+using UnityEngine;
+
+public static class Example
 {
-    UIButton button = clone.Clone.GetComponent<UIButton>();
-    ShelteredUI.BindButtonClick(
-        button,
-        item,
-        selected => OpenDetails(selected),
-        UIButtonBindingMode.Replace);
+    public static void BindRow<T>(UIButton templateButton, Transform rowParent, T item, Action<T> openDetails)
+    {
+        UICloneResult clone = ShelteredUI.CloneElement(templateButton.gameObject, rowParent);
+        if (clone.Success)
+        {
+            UIButton button = clone.Clone.GetComponent<UIButton>();
+            ShelteredUI.BindButtonClick(
+                button,
+                item,
+                openDetails,
+                UIButtonBindingMode.Replace);
+        }
+    }
 }
 ```
 
@@ -99,6 +109,5 @@ Back up saves before testing any save-changing behavior or preview authoring wor
 
 Mods should call documented facades and exchange their public DTOs. Serializers, catalog services, storage repositories, runtime binding services, NGUI implementations, patch hosts, manager adapters, and every type in `ShelteredScenarioEditor.dll` are implementation detail and may change without becoming supported mod entry points.
 
-For loader/runtime ownership details, use [ModAPI Architecture Guide](ModAPI_Architecture_guide.md). For the completed implementation split and verifier history, use [ModAPI/ShelteredAPI Boundary Refactor](ModAPI_Sheltered_Boundary_Refactor.md).
 
 See [Shared mod hooks](Shared_Mod_Hooks_Guide.md) for composable speed, body access, panel events, death, timed wear, expedition ticks and map sizes, and [per-mod migration](Shared_Mod_Hooks_Migration.md).

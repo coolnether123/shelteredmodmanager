@@ -1,6 +1,6 @@
 # SMM 2.0 release notes
 
-SMM 2.0 is in prerelease review. This page describes the planned `v2.0.0` release and its remaining release gates. It does not mean that a final tag exists.
+Changes and upgrade instructions for SMM 2.0.0.
 
 ## Release identity
 
@@ -50,45 +50,9 @@ roll back after a successful upgrade, close both programs, rename the current
 by the script back beside `mods` and rename it to `SMM`. Keep `SMM-final`
 if you need settings or Nexus files created since upgrading.
 
-Include `tools/Upgrade-SmmRc6.ps1` with the final GitHub release assets.
-Upload the same neutral Update ZIP to Nexus as the manager update file. Put
-`sha256:<ZIP hash>` in that file's description. The manager offers a
-same-version replacement when the advertised hash differs from the installed
-package's hash, then verifies the ZIP before staging it.
-
 ## Nexus sign-in
 
-In Manager, open **Settings**, enable Nexus features and paste your [personal Nexus API key](https://www.nexusmods.com/users/myaccount?tab=api).
+In Manager, open **Settings**, enable Nexus features and paste your personal Nexus API key. In Nexus Mods, sign in and open **Site preferences**, then **API Access**, to find it. See the [Nexus Mods account settings guide](https://help.nexusmods.com/article/43-how-do-i-access-my-account-settings-and-preferences).
 Select **Save API key** to verify it. The key is protected for your Windows user. Use **Clear key** to sign out.
 Premium members can download directly. Other members approve each download on Nexus using **Mod Manager Download**.
 These steps also apply to Manager updates from Nexus.
-
-## Build release packages
-
-Run the canonical packaging script from the repository root:
-
-```powershell
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools\New-ReleasePackages.ps1 -Configuration Release
-```
-
-The script rebuilds the four release products, runs the Nexus, updater, and scenario-editor contracts, checks the package allowlist and PE architectures, and writes hashes under `artifacts/release-packages`.
-
-Also run the assembly guardrails:
-
-```cmd
-tools\verify-modapi-boundary.cmd
-tools\verify-shelteredapi-public-surface.cmd
-tools\test-shelteredapi-contracts.cmd
-tools\verify-runtimecompat-rect.cmd
-tools\scan-stale-version-references.cmd
-```
-
-## Manual release checks
-
-- Launch once with `ShelteredScenarioEditor.dll` absent, once present and disabled, and once present and enabled.
-- Smoke test the x86 Steam or GOG package with `Sheltered.exe`.
-- Smoke test the x64 Epic package with `ShelteredWindows64_EOS.exe`.
-- Confirm that the manager shows version `2.0.0` and both API assemblies show `2.0.0.0`.
-- Rebuild and smoke test each companion mod before listing it as compatible.
-- Publish SMM before companion mod packages that require the 2.0 APIs.
-- Include the Doorstop antivirus false-positive note in release text.

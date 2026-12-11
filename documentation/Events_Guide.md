@@ -1,7 +1,7 @@
 # ModAPI and ShelteredAPI events guide
 ## Current v2.0 line
 
-SMM 2.0 moved Sheltered event APIs from `ModAPI.dll` to `ShelteredAPI.dll`. See the canonical [assembly boundary and stability rules](README.md#assembly-boundary-canonical), and use [API Signatures Reference](API_Signatures_Reference.md) for current signatures.
+SMM 2.0 moved Sheltered event APIs from `ModAPI.dll` to `ShelteredAPI.dll`. See the canonical [assembly boundary and stability rules](README.md#assembly-boundary), and use [API Signatures Reference](API_Signatures_Reference.md) for current signatures.
 
 ## Compatibility matrix
 
@@ -29,21 +29,7 @@ Use `ShelteredEvents` for Sheltered event APIs. Reference both `ModAPI.dll` and 
 
 Events:
 
-```csharp
-public static event Action<int> NewDay;
-public static event Action<TimeTriggerBatch> SixHourTick;
-public static event Action<TimeTriggerBatch> StaggeredTick;
-public static event Action<SaveData> BeforeSave;
-public static event Action<SaveData> BeforeLoadSceneContents;
-public static event Action<SaveData> AfterLoad;
-public static event Action<EncounterCharacter, EncounterCharacter> CombatStarted;
-public static event Action SessionStarted;
-public static event Action NewGame;
-public static event Action<ExplorationParty> PartyReturned;
-public static event Action<int> FactionSpawned;
-public static event Action<int, int> FactionZoneGrew;
-public static event Action<int, int> FactionTerritoryChanged;
-```
+`ShelteredEvents` exposes `NewDay`, `SixHourTick` and `StaggeredTick` for time, `BeforeSave`, `BeforeLoadSceneContents`, `AfterLoad`, `SessionStarted` and `NewGame` for save/session boundaries, and `CombatStarted`, `PartyReturned`, `FactionSpawned`, `FactionZoneGrew` and `FactionTerritoryChanged` for gameplay.
 
 Time events and named trigger registration are exposed through the same facade.
 
@@ -97,15 +83,7 @@ Use `ShelteredEvents` when you want explicit named trigger registration and prio
 
 Typical APIs:
 
-```csharp
-ShelteredEvents.RegisterTimeTrigger(string triggerId);
-ShelteredEvents.RegisterTimeTrigger(string triggerId, int priority);
-ShelteredEvents.RegisterTimeTrigger(string triggerId, int priority, TimeTriggerCadence cadence);
-ShelteredEvents.RegisterTimeTrigger(string triggerId, int priority, TimeTriggerCadence cadence, Action<TimeTriggerBatch> callback);
-ShelteredEvents.UnregisterTimeTrigger(string triggerId);
-ShelteredEvents.GetTimeTriggerPriorityList(TimeTriggerCadence cadence);
-ShelteredEvents.ConfigureStaggeredTimeRange(int minInclusiveHours, int maxInclusiveHours);
-```
+Use `ShelteredEvents.RegisterTimeTrigger` with a trigger ID and optionally a priority, cadence and callback. `ShelteredEvents.GetTimeTriggerPriorityList` returns the registered triggers for a cadence. `ShelteredEvents.UnregisterTimeTrigger` removes a registration by ID. `ShelteredEvents.ConfigureStaggeredTimeRange` sets the shared range for staggered ticks.
 
 The example above registers one named six-hour trigger and removes it during shutdown.
 
@@ -115,13 +93,7 @@ Use `ShelteredEvents` when you need Sheltered panel lifecycle hooks without addi
 
 Available events:
 
-```csharp
-public static event Action<BasePanel> PanelOpened;
-public static event Action<BasePanel> PanelClosed;
-public static event Action<BasePanel> PanelResumed;
-public static event Action<BasePanel> PanelPaused;
-public static event Action<GameObject, string> ButtonClicked;
-```
+Use `ShelteredEvents.PanelOpened`, `ShelteredEvents.PanelClosed`, `ShelteredEvents.PanelResumed` or `ShelteredEvents.PanelPaused` for panel transitions. `ShelteredEvents.ButtonClicked` passes the button GameObject and its name.
 
 Use the named-handler and shutdown pattern from the first example when you subscribe to UI events.
 
@@ -149,9 +121,28 @@ Use the named-handler and shutdown pattern from the first example when you subsc
 Use `ModEventBus` for broadcast-style communication:
 
 ```csharp
-ModEventBus.Publish("Author.Quests.Completed", payload);
-ModEventBus.Subscribe<MyPayload>("Author.Quests.Completed", handler);
-ModEventBus.Unsubscribe<MyPayload>("Author.Quests.Completed", handler);
+using System;
+using ModAPI.Events;
+
+public static class QuestEvents
+{
+    private const string Topic = "Author.Quests.Completed";
+
+    public static void Subscribe(Action<string> handler)
+    {
+        ModEventBus.Subscribe(Topic, handler);
+    }
+
+    public static void Publish(string questId)
+    {
+        ModEventBus.Publish(Topic, questId);
+    }
+
+    public static void Unsubscribe(Action<string> handler)
+    {
+        ModEventBus.Unsubscribe(Topic, handler);
+    }
+}
 ```
 
 ### `ModAPIRegistry`
@@ -159,11 +150,24 @@ ModEventBus.Unsubscribe<MyPayload>("Author.Quests.Completed", handler);
 Use `ModAPIRegistry` for service discovery:
 
 ```csharp
-ModAPIRegistry.RegisterAPI<IMyApi>("com.mymod.api", impl, "com.mymod");
+using ModAPI.Core;
 
-IMyApi api;
-if (ModAPIRegistry.TryGetAPI<IMyApi>("com.mymod.api", out api))
+public interface IQuestApi
 {
+    bool IsComplete(string questId);
+}
+
+public static class QuestApi
+{
+    public static void Register(IQuestApi implementation)
+    {
+        ModAPIRegistry.RegisterAPI<IQuestApi>("example.quests.api", implementation, "example.quests");
+    }
+
+    public static bool TryGet(out IQuestApi api)
+    {
+        return ModAPIRegistry.TryGetAPI<IQuestApi>("example.quests.api", out api);
+    }
 }
 ```
 
@@ -240,23 +244,29 @@ Consumer sketch:
 ```csharp
 using ShelteredAPI.Map;
 
-HomeShelterPositionSnapshot home;
-if (ShelteredMap.TryGetActiveHomeShelter(out home) ||
-    ShelteredMap.TryGetPrimaryHomeShelter(out home))
+public static class Example
 {
-    if (home.HasWorldPosition)
+    public static void ReadHome()
     {
-        ExpeditionMapWorldPosition world = home.WorldPosition;
-    }
+        HomeShelterPositionSnapshot home;
+        if (ShelteredMap.TryGetActiveHomeShelter(out home) ||
+            ShelteredMap.TryGetPrimaryHomeShelter(out home))
+        {
+            if (home.HasWorldPosition)
+            {
+                ExpeditionMapWorldPosition world = home.WorldPosition;
+            }
 
-    if (home.HasGridPosition)
-    {
-        ExpeditionMapGridPosition grid = home.GridPosition;
-    }
+            if (home.HasGridPosition)
+            {
+                ExpeditionMapGridPosition grid = home.GridPosition;
+            }
 
-    if (home.HasMapPosition)
-    {
-        ExpeditionMapPixelPosition map = home.MapPosition;
+            if (home.HasMapPosition)
+            {
+                ExpeditionMapPixelPosition map = home.MapPosition;
+            }
+        }
     }
 }
 ```

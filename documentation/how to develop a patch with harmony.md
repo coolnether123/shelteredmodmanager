@@ -45,14 +45,7 @@ public class MyPlugin : IModPlugin, IModShutdown
     public void Start(IPluginContext ctx)
     {
         _harmony = new Harmony("yourname.myplugin");
-        PatchRegistry.ApplyAssembly(
-            _harmony,
-            GetType().Assembly,
-            new PatchRegistryOptions
-            {
-                SourceName = "yourname.myplugin",
-                TriggerName = "plugin start"
-            });
+        PatchRegistry.ApplyAssembly(_harmony, GetType().Assembly);
         _log.Info("Harmony patches applied");
     }
 
@@ -66,64 +59,13 @@ public class MyPlugin : IModPlugin, IModShutdown
 
 ## 3. Prefix and postfix template
 
-```csharp
-using HarmonyLib;
-using ModAPI.Harmony;
-
-[PatchPolicy(
-    PatchDomain.World,
-    "Example feature",
-    TargetBehavior = "Describe the behavior this patch changes.",
-    FailureMode = "Describe what fails when the patch cannot apply.",
-    RollbackStrategy = "Disable the owning mod or feature.",
-    StartupTiming = PatchStartupTiming.GameplayDeferred)]
-[HarmonyPatch(typeof(SomeGameType), "MethodName")]
-public static class SomeGameType_MethodName_Patch
-{
-    public static void Prefix()
-    {
-    }
-
-    public static void Postfix()
-    {
-    }
-}
-```
+See the [Quickstart](Quickstart.md#2-write-the-plugin) for a postfix on `ExpeditionMainPanelNew.OnShow`. Use a prefix for work before the original call and a postfix for work after it.
 
 ## 4. Fluent transpiler template
 
 Prefer ModAPI's fluent transpiler API over raw opcode edits when possible.
 
-```csharp
-using HarmonyLib;
-using ModAPI.Harmony;
-using System.Collections.Generic;
-using System.Reflection;
-using System.Reflection.Emit;
-
-[PatchPolicy(
-    PatchDomain.World,
-    "Example transpiler",
-    TargetBehavior = "Replace SomeGameType.OldCall with MyHooks.NewCall.",
-    FailureMode = "The original call remains active.",
-    RollbackStrategy = "Disable the owning mod or feature.",
-    StartupTiming = PatchStartupTiming.GameplayDeferred)]
-[HarmonyPatch(typeof(SomeGameType), "MethodName")]
-public static class SomeGameType_MethodName_Transpiler
-{
-    [HarmonyTranspiler]
-    public static IEnumerable<CodeInstruction> Transpiler(
-        IEnumerable<CodeInstruction> instructions,
-        MethodBase original,
-        ILGenerator il)
-    {
-        return FluentTranspiler.For(instructions, original, il)
-            .FindCall(typeof(SomeGameType), "OldCall", SearchMode.Start)
-            .ReplaceWithCall(typeof(MyHooks), "NewCall")
-            .Build();
-    }
-}
-```
+See [Transpiler and debugging](Transpiler_and_Debugging_Guide.md) for a complete transform.
 
 ## 5. Patch design rules
 
