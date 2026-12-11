@@ -9,6 +9,9 @@ using System.Reflection.Emit;
 using Manager.Core.Models;
 using Manager.Core.Services;
 
+public enum HelperByteEnum : byte { Value = 1 }
+public enum HelperIntEnum { Value = 1 }
+
 public sealed class TypeArgumentAttribute : Attribute
 {
     public Type Named;
@@ -17,6 +20,8 @@ public sealed class TypeArgumentAttribute : Attribute
     public TypeArgumentAttribute(Type[] values) { }
     public TypeArgumentAttribute(object value) { }
     public TypeArgumentAttribute(string text) { }
+    public TypeArgumentAttribute(HelperByteEnum value, Type type) { }
+    public TypeArgumentAttribute(HelperIntEnum value, Type type) { }
 }
 
 internal static class CompatibilityLibraryFixture
@@ -57,9 +62,27 @@ internal static class CompatibilityLibraryFixture
             expected[item.Key] = item.Key == "plain-string" || item.Key == "present-type";
         }
         int failures = Refresh(attributes, apiPath, "attribute arguments", expected);
+        string external = Directory.CreateDirectory(Path.Combine(root, "helper-enums")).FullName;
+        foreach (object value in new object[] { HelperByteEnum.Value, HelperIntEnum.Value })
+        {
+            var constructor = attribute.GetConstructor(new[] { value.GetType(), typeof(Type) });
+            string id = value.GetType().Name.ToLowerInvariant();
+            BuildMod(external, id, old[0], new CustomAttributeBuilder(constructor, new[] { value, old[0] }));
+        }
+        var modsWithHelperEnums = new ModDiscoveryService(new Dictionary<string, string> { { "ModAPI", "2.0.0.0" } }, apiPath)
+            .DiscoverMods(external);
+        if (modsWithHelperEnums.Count != 2 || modsWithHelperEnums.Any(mod => !mod.RequiresSmm2Update ||
+            !mod.ApiCompatibility.Summary.Contains("needs a 2.0 update") ||
+            !(mod.ApiCompatibility.UnresolvedReference ?? "").Contains("enum whose storage could not be verified")))
+        {
+            Console.Error.WriteLine("FAIL unverified external enum storage must fail closed with a 2.0 update notice");
+            failures++;
+        }
+        else
+            Console.WriteLine("PASS legacy attributes with external byte and Int32 enums");
         var receipts = Path.Combine(Path.GetTempPath(), "SmmLegacyCompatibility");
         var attributeReceipts = Directory.GetFiles(receipts);
-        if (attributeReceipts.Length != cases.Count || attributeReceipts.Any(p => !Path.GetFileName(p).StartsWith("3-")))
+        if (attributeReceipts.Length != cases.Count || attributeReceipts.Any(p => !Path.GetFileName(p).StartsWith("4-")))
         {
             Console.Error.WriteLine("FAIL attribute receipts did not use the updated policy version");
             failures++;

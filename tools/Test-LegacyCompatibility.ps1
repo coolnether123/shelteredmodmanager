@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory)][string] $ModApi,
     [Parameter(Mandatory)][string] $Manager,
     [Parameter(Mandatory)][string] $LegacyDirectory,
-    [Parameter(Mandatory)][string] $ExpeditionFour,
+    [string] $ExpeditionFour,
     [Parameter(Mandatory)][string] $ManagedReferences,
     [Parameter(Mandatory)][string] $OutputDirectory,
     [switch] $UnavailableCache
@@ -15,7 +15,8 @@ $inputs = foreach ($name in 'AutoMaintenance','AutoTraining','BiggerStacks','Rar
     if ($matches.Count -ne 1) { throw "Expected one $name.dll, found $($matches.Count)." }
     $matches[0].FullName
 }
-$paths = @($ModApi, $Manager, $ExpeditionFour, $ManagedReferences) | ForEach-Object { (Resolve-Path -LiteralPath $_).Path }
+if ($ExpeditionFour) { $inputs += (Resolve-Path -LiteralPath $ExpeditionFour).Path }
+$paths = @($ModApi, $Manager, $ManagedReferences) | ForEach-Object { (Resolve-Path -LiteralPath $_).Path }
 $work = (New-Item -ItemType Directory -Path $OutputDirectory).FullName
 $previous = [Environment]::CurrentDirectory
 Push-Location $work
@@ -25,7 +26,7 @@ try {
     Copy-Item -LiteralPath $paths[0] -Destination ModAPI.dll
     Copy-Item -LiteralPath $paths[1] -Destination Manager.exe
     foreach ($name in 'UnityEngine.dll','UnityEngine.UI.dll','Assembly-CSharp.dll') {
-        Copy-Item -LiteralPath (Join-Path $paths[3] $name) -Destination .
+        Copy-Item -LiteralPath (Join-Path $paths[2] $name) -Destination .
     }
     @"
 using System.Reflection;
@@ -51,7 +52,7 @@ namespace ModAPI.Core {
             'fixture' | Set-Content -LiteralPath $blocked
             $env:TEMP = $env:TMP = Join-Path $blocked ('nested-' + ('x' * 100))
         }
-        & "$work\Fixture.exe" @inputs $paths[2] "$work\RemovedMember.dll" *> fixture.log
+        & "$work\Fixture.exe" @inputs "$work\RemovedMember.dll" *> fixture.log
         $code = $LASTEXITCODE
     } finally {
         $env:TEMP = $oldTemp

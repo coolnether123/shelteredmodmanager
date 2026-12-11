@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 using Manager.Core.Models;
 using Manager.Core.Services;
@@ -704,16 +705,18 @@ namespace Manager.Controls
                     continue;
                 if (LoadOrderService.IsBundledDependency(id))
                     names[i] = "Harmony (included with SMM)";
-                else if (_dependencyMods != null && id != null)
+                else
                 {
-                    foreach (ModItem candidate in _dependencyMods)
-                    {
-                        if (!string.Equals(candidate.Id, id, StringComparison.OrdinalIgnoreCase))
-                            continue;
-                        string requirement = rule.Substring(id.Length).Trim();
-                        names[i] = (candidate.DisplayName + " " + requirement).TrimEnd();
-                        break;
-                    }
+                    ModItem installed = _dependencyMods?.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Id, id, StringComparison.OrdinalIgnoreCase));
+                    NexusMigrationRegistry.Entry known;
+                    if (installed != null)
+                        names[i] = string.Equals(installed.DisplayName, id, StringComparison.OrdinalIgnoreCase)
+                            ? "Another installed mod" : installed.DisplayName;
+                    else if (NexusMigrationRegistry.TryGet(id, out known))
+                        names[i] = "Needs " + known.DisplayName;
+                    else
+                        names[i] = "Needs another mod that isn't installed";
                 }
             }
             _dependsOnValue.Text = string.Join(", ", names);

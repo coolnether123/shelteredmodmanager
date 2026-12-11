@@ -14,6 +14,7 @@ using System.Globalization;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using AssemblyBuilderAccess = System.Reflection.Emit.AssemblyBuilderAccess;
 using System.Text;
 using System.Threading;
@@ -44,6 +45,9 @@ internal static class ModManagerBehaviorHarness
             return 0;
         }
 
+        if (args.Length == 4 && args[0] == "--interrupt-nexus")
+            return InterruptNexusInstall(args[1], args[2], args[3]);
+
         string independentOutput = args.Length > 0 && args[0].Length > 0 ? args[0] : null;
         // Optional second argument: run only the tests whose names contain it.
         _only = args.Length > 1 ? args[1] : null;
@@ -70,13 +74,22 @@ internal static class ModManagerBehaviorHarness
             Run("Nexus migration offers Lifespan 2.0 even when the mod version is lower", NexusLifespanUpgrade);
             Run("Nexus migration rejects old categories and old API references", NexusRejectsLegacyArchives);
             Run("Nexus migration replaces aliases without moving or enabling mods", NexusAliasKeepsOrder);
-            Run("Nexus migration rolls back the package if the alias order cannot be saved", NexusAliasRollback);
+            Run("Nexus leaves the package alone if the alias order is unreadable", NexusAliasRollback);
             Run("profiles keep undiscovered IDs when switching", ProfileKeepsUndiscoveredIds);
             Run("failed settings reads prevent overwrites", FailedSettingsRead);
             Run("unreadable options are never replaced with defaults", FailedOptionsRead);
             Run("profiles round trip Unicode and spaced IDs", ProfileUnicodeIds);
             Run("launch reconciliation retains unreadable mod entries", LaunchKeepsUndiscoveredIds);
+            Run("Install ZIP refuses a damaged replacement and keeps the working mod", BrokenLocalReplacement);
+            Run("Nexus refuses a damaged replacement and keeps the working mod", BrokenNexusReplacement);
             Run("failed Nexus rollback reports its recovery folder", NexusRollbackPath);
+            foreach (string phase in new[] { "backup", "publish", "order" })
+            {
+                string checkpoint = phase;
+                Run("Nexus startup recovery after " + phase, delegate { NexusCrashRecovery(checkpoint); });
+            }
+            Run("Install ZIP keeps a disabled mod disabled", delegate { DisabledZipReplacement(false); });
+            Run("Install ZIP keeps a disabled alias disabled", delegate { DisabledZipReplacement(true); });
             // Load order
             Run("fix order keeps a valid order unchanged", FixOrderKeepsValidOrder);
             Run("fix order moves only the dependency that is out of place", FixOrderMovesOnlyWhatMust);
@@ -1076,17 +1089,258 @@ internal static class ModManagerBehaviorHarness
         Check(!File.Exists(path + ".tmp"), "temporary file left behind");
     }
 
+    private const string FamilyAlias = "coolnether123.FamilyExpansion";
+    private const string FamilyPort = "com.procreation.framework";
+
+    private static void BrokenLocalReplacement() { BrokenReplacement(false); }
+    private static void BrokenNexusReplacement() { BrokenReplacement(true); }
+
+    private static void BrokenReplacement(bool nexus)
+    {
+        using (var desktop = new TestDesktop())
+        {
+            desktop.Run(delegate
+            {
+                TabFixture fixture = NewTab(null);
+                using (fixture.Tab)
+                {
+                    string target = Path.Combine(fixture.ModsPath, "Core");
+                    string originalFiles = TreeSignature(target);
+                    string orderPath = Path.Combine(fixture.ModsPath, "loadorder.json");
+                    string originalOrder = File.ReadAllText(orderPath);
+                    string zip = Path.Combine(_root, Path.GetFileName(fixture.ModsPath) + ".zip");
+                    WriteZipBytes(zip, false, new[] { "About/About.json", "Assemblies/Fixture.dll" }, new[] {
+                        Encoding.UTF8.GetBytes(ApiAbout("test.core", "2.0", "2.0.0.0")),
+                        new byte[] { 0x4d, 0x5a, 1 }
+                    });
+
+                    string message;
+                    bool rejected;
+                    if (nexus)
+                    {
+                        var installed = new ModDiscoveryService("2.0.0.0").DiscoverMod(target);
+                        var result = NexusFixtureInstaller().DownloadAndInstall(zip, fixture.ModsPath,
+                            new NexusRemoteMod { GameDomain = "sheltered", ModId = 42 }, new NexusRemoteModFile { FileId = 1 },
+                            NexusInstallTargetContext.FromInstalledMod(installed), out message);
+                        rejected = result == null;
+                    }
+                    else
+                    {
+                        InstallZipAndConfirm(fixture.Tab, zip);
+                        message = fixture.Banner;
+                        rejected = ((NoticeBanner)Field(fixture.Tab, "_actionBanner")).Kind == NoticeKind.Error;
+                    }
+
+                    Check(rejected && message != null && message.Contains("Download it again.") &&
+                        originalFiles == TreeSignature(target) && originalOrder == File.ReadAllText(orderPath) &&
+                        !Directory.Exists(Path.Combine(fixture.ModsPath, "_smm_backup")),
+                        "damaged ZIP did not leave the original files and order intact with a redownload notice: " + message);
+                }
+            });
+        }
+    }
+
+    private static int InterruptNexusInstall(string zip, string mods, string phase)
+    {
+        var installer = NexusFixtureInstaller();
+        var checkpoint = installer.GetType().GetProperty("SwapCheckpoint", AnyMember);
+        if (checkpoint == null)
+            return 11;
+        checkpoint.SetValue(installer, new Action<string>(delegate(string reached)
+        {
+            if (reached == phase)
+                Environment.Exit(12);
+        }), null);
+        string error;
+        installer.DownloadAndInstall(zip, mods, new NexusRemoteMod { GameDomain = "sheltered", ModId = 6 },
+            new NexusRemoteModFile { FileId = 1 }, out error);
+        Console.Error.WriteLine("Fixture did not reach " + phase + ": " + error);
+        return 13;
+    }
+
+    private static void NexusCrashRecovery(string phase)
+    {
+        string mods, ini;
+        using (var form = ManagerFixture("nexus-exit-" + phase, out mods, out ini))
+        {
+            string target = Path.Combine(mods, "Family");
+            WriteApiAbout(target, FamilyAlias, "1.0.1", "1.2.2.0");
+            File.WriteAllText(Path.Combine(target, "About/Nexus.json"), "{\"modId\":6}");
+            string previous = TreeSignature(target);
+            string zip = Path.Combine(Path.GetDirectoryName(mods), "update.zip");
+            WriteZip(zip, false, "About/About.json", ApiAbout(FamilyPort, "1.0.2", "2.0.0.0"));
+            var order = new LoadOrderService();
+            order.SaveOrder(mods, new[] { "first", FamilyAlias, "last" });
+
+            string args = "--interrupt-nexus \"" + zip + "\" \"" + mods + "\" " + phase;
+            using (var child = Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, args)
+                { UseShellExecute = false, CreateNoWindow = true }))
+            {
+                child.WaitForExit();
+                Check(child.ExitCode == 12, "installer did not exit at the requested boundary: " + child.ExitCode);
+            }
+
+            if (phase == "backup")
+                Check(!Directory.Exists(target), "target still live after backup move");
+            else
+                Check(File.ReadAllText(Path.Combine(target, "About/About.json")).Contains(FamilyPort), "new package not published");
+            Same(new[] { "first", phase == "order" ? FamilyPort : FamilyAlias, "last" }, order.ReadOrder(mods), "order before startup");
+
+            string staging = Path.Combine(mods, "_smm_staging");
+            bool hadReceipt = Directory.Exists(staging) &&
+                Directory.GetFiles(staging, "pending-swap.json", SearchOption.AllDirectories).Length == 1;
+            IntPtr handle = form.Handle;
+            Call(form, "MainForm_Load", form, EventArgs.Empty);
+            try
+            {
+                KeepFixtureIndependentOfRunningGame(form);
+                Call(form, "OnShown", EventArgs.Empty);
+                Application.DoEvents();
+                Check(!(bool)Field(form, "_startupPreparationPending"), "Manager startup did not complete preparation");
+                var discovered = new ModDiscoveryService("2.0.0.0").DiscoverMod(target);
+                Check(discovered != null, "startup mod is missing");
+                string id = phase == "backup" ? FamilyAlias : FamilyPort;
+                Check(string.Equals(id, discovered.Id, StringComparison.OrdinalIgnoreCase),
+                    "startup discovered " + discovered.Id + " instead of " + id);
+                if (phase == "backup")
+                    SameText(previous, TreeSignature(target), "restored old files");
+                Same(new[] { "first", id, "last" }, order.ReadOrder(mods), "order after next startup");
+                Check(!Directory.Exists(Path.Combine(mods, "_smm_staging")) ||
+                    Directory.GetFiles(Path.Combine(mods, "_smm_staging"), "pending-swap.json", SearchOption.AllDirectories).Length == 0,
+                    "journal was not consumed");
+                Check(hadReceipt, "interrupted replacement had no receipt for startup to consume");
+            }
+            finally
+            {
+                ((System.Windows.Forms.Timer)Field(form, "_restartPollTimer")).Dispose();
+                ((System.Windows.Forms.Timer)Field(form, "_nexusProtocolPollTimer")).Dispose();
+            }
+        }
+    }
+
     private static void NexusRollbackPath()
     {
-        string root = NewDir("rollback-path");
-        string target = Path.Combine(root, "occupied");
-        File.WriteAllText(target, "keep");
-        string backup = Path.Combine(root, "backup");
-        Directory.CreateDirectory(backup);
-        object[] args = new object[] { target, backup, true, "Initial failure." };
-        typeof(NexusInstallService).GetMethod("RestoreBackupAfterFailedInstall", AnyMember).Invoke(null, args);
-        Check(((string)args[3]).Contains(backup), "rollback error omitted backup location");
-        Check(Directory.Exists(backup), "backup lost");
+        string mods = NewDir("nexus-blocked-restore");
+        string target = Path.Combine(mods, "Family");
+        WriteApiAbout(target, FamilyAlias, "1.0.1", "1.2.2.0");
+        File.WriteAllText(Path.Combine(target, "About/Nexus.json"), "{\"modId\":6}");
+        string previous = TreeSignature(target);
+        string zip = Path.Combine(_root, "blocked-restore.zip");
+        WriteZip(zip, false, "About/About.json", ApiAbout(FamilyPort, "1.0.2", "2.0.0.0"));
+        var installer = NexusFixtureInstaller();
+        var checkpoint = installer.GetType().GetProperty("SwapCheckpoint", AnyMember);
+        if (checkpoint == null)
+            return; // The original private rollback helper used a different fault seam.
+        checkpoint.SetValue(installer, new Action<string>(delegate(string phase)
+        {
+            if (phase == "backup")
+            {
+                File.WriteAllText(target, "synthetic obstruction");
+                throw new IOException("Fixture blocked the restore.");
+            }
+        }), null);
+        string error;
+        var result = installer.DownloadAndInstall(zip, mods, new NexusRemoteMod { GameDomain = "sheltered", ModId = 6 },
+            new NexusRemoteModFile { FileId = 1 }, out error);
+        string[] backups = Directory.GetDirectories(Path.Combine(mods, "_smm_backup"));
+        Check(result == null && backups.Length == 1 && error.Contains(backups[0]), "missing recovery location: " + error);
+        SameText(previous, TreeSignature(backups[0]), "backup bytes");
+    }
+
+    private static void DisabledZipReplacement(bool alias)
+    {
+        using (var desktop = new TestDesktop())
+        {
+            desktop.Run(delegate
+            {
+                TabFixture fixture = NewTab(null);
+                using (fixture.Tab)
+                {
+                    string target = Path.Combine(fixture.ModsPath, alias ? "Family" : "Solo");
+                    if (alias)
+                    {
+                        WriteApiAbout(target, FamilyAlias, "1.0.1", "1.2.2.0");
+                        File.WriteAllText(Path.Combine(target, "About/Nexus.json"), "{\"modId\":6}");
+                        fixture.Tab.RefreshMods();
+                    }
+                    string[] originalOrder = fixture.ReadOrder();
+                    string id = alias ? FamilyPort : "test.solo";
+                    string zip = Path.Combine(_root, Path.GetFileName(fixture.ModsPath) + ".zip");
+                    WriteZip(zip, false, "About/About.json", ApiAbout(id, "2.0", "2.0.0.0"),
+                        "About/Nexus.json", "{\"modId\":6}");
+                    InstallZipAndConfirm(fixture.Tab, zip);
+
+                    SameText("2.0", fixture.Mod(id).Version, "replacement was installed");
+                    Same(originalOrder, fixture.ReadOrder(), "replacement preserves disabled state and existing order");
+                    Check(fixture.Banner.StartsWith("Replaced ") && !fixture.Banner.Contains("turned"), "replacement notice: " + fixture.Banner);
+
+                    string freshZip = Path.Combine(_root, Path.GetFileName(fixture.ModsPath) + "-fresh.zip");
+                    WriteZip(freshZip, false, "About/About.json", AboutJson("test.fresh", "Fresh mod", "1.0"));
+                    fixture.Tab.InstallPackages(new[] { freshZip });
+                    var expected = new List<string>(originalOrder);
+                    expected.Insert(expected.IndexOf("not.installed"), "test.fresh");
+                    Same(expected, fixture.ReadOrder(), "fresh install joins the end of the enabled mods");
+                    Check(fixture.Banner == "Installed Fresh mod and turned it on.", "fresh install notice: " + fixture.Banner);
+                }
+            });
+        }
+    }
+
+    private static void InstallZipAndConfirm(ModManagerTab tab, string zip)
+    {
+        bool accepted = false;
+        using (var confirm = new System.Windows.Forms.Timer { Interval = 25 })
+        {
+            confirm.Tick += delegate
+            {
+                foreach (Form dialog in Application.OpenForms)
+                {
+                    if (!(dialog is ManagerDialog) || dialog.Text != "Replace mod")
+                        continue;
+                    accepted = true;
+                    dialog.DialogResult = DialogResult.OK;
+                    break;
+                }
+            };
+            confirm.Start();
+            tab.InstallPackages(new[] { zip });
+        }
+        Check(accepted, "the replace dialog was not shown");
+    }
+
+    private sealed class TestDesktop : IDisposable
+    {
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr mode, uint flags, uint access, IntPtr security);
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetThreadDesktop(IntPtr desktop);
+        [DllImport("user32.dll")]
+        private static extern bool CloseDesktop(IntPtr desktop);
+
+        private readonly IntPtr _desktop = CreateDesktop("SmmTest-" + Guid.NewGuid().ToString("N"),
+            IntPtr.Zero, IntPtr.Zero, 0, 0xC7, IntPtr.Zero);
+
+        internal void Run(Action test)
+        {
+            Check(_desktop != IntPtr.Zero, "could not create private test desktop");
+            Exception error = null;
+            var thread = new Thread(delegate()
+            {
+                try
+                {
+                    Check(SetThreadDesktop(_desktop), "could not switch test thread to private desktop");
+                    test();
+                }
+                catch (Exception ex) { error = ex; }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (error != null)
+                throw error;
+        }
+
+        public void Dispose() { if (_desktop != IntPtr.Zero) CloseDesktop(_desktop); }
     }
 
     private static void LaunchKeepsUndiscoveredIds()
@@ -1311,7 +1565,7 @@ internal static class ModManagerBehaviorHarness
         string error;
         var result = NexusFixtureInstaller().DownloadAndInstall(zip, mods,
             new NexusRemoteMod { GameDomain = "sheltered", ModId = 6 }, new NexusRemoteModFile { FileId = 1 }, out error);
-        Check(result == null && error.Contains("Backup restored"), "failed load order update did not roll back: " + error);
+        Check(result == null && error.Contains("The load order could not be read"), "unreadable load order did not block replacement: " + error);
         SameText(before, TreeSignature(old), "old package restored");
         SameText("{invalid order", File.ReadAllText(orderPath), "load order bytes preserved");
     }
@@ -2227,6 +2481,7 @@ internal static class ModManagerBehaviorHarness
             { UseShellExecute = false, CreateNoWindow = true }))
         {
             SetField(form, "_gameSetupTab", setup);
+            KeepFixtureIndependentOfRunningGame(form);
             try
             {
                 Check(!child.HasExited, "synthetic process did not start");
@@ -2245,6 +2500,14 @@ internal static class ModManagerBehaviorHarness
             Check(((TextBoxBase)Field(setup, "_logTextBox")).Text.Contains("manifest was missing mod metadata"),
                 "expected the request to reach the manifest launch guard");
         }
+    }
+
+    private static void KeepFixtureIndependentOfRunningGame(object form)
+    {
+        // An unrelated copy of Sheltered can be running on the build host.
+        // The fixture still runs its own process check and recovery.
+        if ((bool)Call(form.GetType(), "IsShelteredRunning"))
+            SetField(form, "_preparedGamePath", ((AppSettings)Field(form, "_settings")).GamePath);
     }
 
     private static void InstallFolderCollision()
@@ -2327,16 +2590,16 @@ internal static class ModManagerBehaviorHarness
         using (fixture.Tab)
         {
             WriteModFolder(Path.Combine(fixture.ModsPath, "Addon"), "test.addon", "Addon", "1.0",
-                new[] { "test.core>=2.0", "unavailable.core" });
+                new[] { "test.core>=2.0", "unavailable.core>=1.0", "com.procreation.framework>=2.0" });
             fixture.Tab.RefreshMods();
             var list = (ModSwitchList)Field(fixture.Tab, "_modList");
             IntPtr handle = ((ListBox)Field(list, "_list")).Handle;
             list.SelectMod("test.addon");
             var panel = (ModDetailsPanel)Field(fixture.Tab, "_detailsPanel");
             var label = (Label)Field(panel, "_dependsOnValue");
-            SameText("Core >=2.0, unavailable.core", label.Text, "player dependency names");
+            SameText("Core, Needs another mod that isn't installed, Needs Family Expansion", label.Text, "player dependency names");
             panel.ShowTechnicalDetails = true;
-            SameText("test.core>=2.0, unavailable.core", label.Text, "developer dependency IDs");
+            SameText("test.core>=2.0, unavailable.core>=1.0, com.procreation.framework>=2.0", label.Text, "developer dependency IDs");
         }
     }
 

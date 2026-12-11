@@ -11,7 +11,7 @@ namespace Smm.Shared
     internal sealed class LegacyModCompatibility
     {
         internal const string RunningMessage = "Built for SMM 1.2.2 \u2014 running in compatibility mode";
-        private const string CacheVersion = "3";
+        private const string CacheVersion = "4";
         private readonly string _apiPath;
         private readonly Guid? _loadedModule;
         private readonly object _sync = new object();

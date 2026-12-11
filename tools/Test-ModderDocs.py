@@ -18,6 +18,20 @@ def read(file):
     return file.read_text(encoding="utf-8-sig")
 
 
+def check_known_issues(file):
+    body = read(file)
+    current = ("personal API key", "Four Person Expeditions", "enum defined in a helper DLL")
+    resolved = ("no time limit", "truncated DLL as compatible",
+                "interrupted replacement can leave the mod disabled",
+                "removed API type only in a patch attribute")
+    errors = [f"missing current issue: {issue}" for issue in current if issue not in body]
+    errors.extend(f"still lists a resolved issue: {issue}" for issue in resolved if issue in body)
+    print(f"2.0.0 Known Issues, {len(errors)} content failures")
+    for error in errors:
+        print(error)
+    return not errors
+
+
 def check_links(files):
     errors, external = [], set()
     count = 0
@@ -134,8 +148,9 @@ def main():
     args = parser.parse_args()
     files = [ROOT / "readme.md", *sorted((ROOT / "documentation").rglob("*.md"))]
     links_ok = check_links(files)
+    issues_ok = check_known_issues(ROOT / "documentation/Known_Issues.md")
     if args.links_only:
-        return 0 if links_ok else 1
+        return 0 if links_ok and issues_ok else 1
     if args.managed is None:
         parser.error("--managed is required for C# compilation")
     args.msbuild = args.msbuild.resolve()
@@ -143,7 +158,7 @@ def main():
     args.managed = args.managed.resolve()
     args.logs = args.logs.resolve()
     samples_ok = compile_samples(files, args)
-    return 0 if samples_ok and links_ok else 1
+    return 0 if samples_ok and links_ok and issues_ok else 1
 
 
 if __name__ == "__main__":

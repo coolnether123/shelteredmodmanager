@@ -78,6 +78,34 @@ try {
 
     Set-Content -LiteralPath 'LegacyPlugin.cs' -Value 'public class LegacyPlugin : ModAPI.Content.ItemDefinition {}'
     Set-Content -LiteralPath 'LegacySheltered.cs' -Value 'public class LegacySheltered { public System.Type Cadence() { return typeof(ModAPI.Events.TimeTriggerCadence); } }'
+    Set-Content -LiteralPath 'LegacyPatchTarget.cs' -Value @'
+using System.IO;
+using HarmonyLib;
+using ModAPI.Core;
+using ModAPI.Spine.UI;
+public class LegacyPatchPlugin : IModPlugin {
+    public void Initialize(IPluginContext context) {}
+    public void Start(IPluginContext context) { File.WriteAllText("legacy-patch-started", "yes"); }
+}
+[HarmonyPatch(typeof(SpineWidgetFactory), "CreateSliderWidget")]
+public static class MissingTargetPatch {
+    public static void Postfix() {}
+}
+'@
+    Set-Content -LiteralPath 'LegacySettingsPreset.cs' -Value @'
+using ModAPI.Core;
+using ModAPI.Spine;
+using ModAPI.Spine.UI;
+public class LegacySettingsPlugin : IModPlugin {
+    public void Initialize(IPluginContext context) {}
+    public void Start(IPluginContext context) {}
+}
+public class LegacySettings {
+    [ModSetting("Mode")]
+    [ModSettingPreset("Widget", typeof(SpineWidgetFactory))]
+    public object Mode;
+}
+'@
     Set-Content -LiteralPath 'PackageHelper.cs' -Value 'public class PackageHelper {}'
     Set-Content -LiteralPath 'CurrentLibrary.cs' -Value 'public class CurrentLibrary {}'
     Set-Content -LiteralPath 'CurrentPlugin.cs' -Value @'
@@ -104,6 +132,8 @@ public class FailedPlugin : IModPlugin {
     $legacySheltered = Join-Path $LegacySmm 'bin\ShelteredAPI.dll'
     Invoke-Checked $compiler @('/nologo','/target:library',"/r:$legacyModApi",'/r:UnityEngine.dll','LegacyPlugin.cs') 'legacy-plugin.log'
     Invoke-Checked $compiler @('/nologo','/target:library',"/r:$legacySheltered",'/r:UnityEngine.dll','LegacySheltered.cs') 'legacy-sheltered.log'
+    Invoke-Checked $compiler @('/nologo','/target:library',"/r:$legacyModApi",'/r:UnityEngine.dll','/r:0Harmony.dll','LegacyPatchTarget.cs') 'legacy-patch-target.log'
+    Invoke-Checked $compiler @('/nologo','/target:library',"/r:$legacyModApi",'/r:UnityEngine.dll','LegacySettingsPreset.cs') 'legacy-settings-preset.log'
     Invoke-Checked $compiler @('/nologo','/target:library','PackageHelper.cs') 'helper.log'
     Invoke-Checked $compiler @('/nologo','/target:library','CurrentLibrary.cs') 'library.log'
     Invoke-Checked $compiler @('/nologo','/target:library','/r:UnityEngine.dll','/r:ModAPI.dll','CurrentPlugin.cs') 'neighbour.log'

@@ -29,7 +29,7 @@ namespace Smm.Shared
             for (uint row = 1; row <= _rows[CustomAttribute]; row++)
             {
                 OpenRow(CustomAttribute, row);
-                ReadIndex(parentWidth);
+                uint parent = ReadIndex(parentWidth);
                 uint constructor = ReadIndex(constructorWidth);
                 byte[] blob = BlobAt(ReadIndex(_blob));
                 // Assembly-qualified names are UTF-8. Attributes that do not name
@@ -38,10 +38,21 @@ namespace Smm.Shared
                     continue;
 
                 uint signature;
+                bool optionalPatchTarget = false;
                 switch (constructor & 7)
                 {
                     case 2: signature = ReadDefinitionMember(Method, constructor >> 3).Signature; break;
-                    case 3: signature = ReadReferenceMember(constructor >> 3).Signature; break;
+                    case 3:
+                        var member = ReadReferenceMember(constructor >> 3);
+                        signature = member.Signature;
+                        if ((parent & 31) == 0 || (parent & 31) == 3) // MethodDef or TypeDef
+                        {
+                            var owner = ReferenceOwner(member, null);
+                            // PatchRegistry contains Harmony's failure to resolve a target.
+                            optionalPatchTarget = owner != null && owner.Name == "HarmonyLib.HarmonyPatch" &&
+                                string.Equals(owner.Assembly, "0Harmony", StringComparison.OrdinalIgnoreCase);
+                        }
+                        break;
                     default: throw InvalidImage();
                 }
                 using (var sig = new BinaryReader(new MemoryStream(BlobAt(signature))))
@@ -55,7 +66,8 @@ namespace Smm.Shared
 
                     for (uint i = 0; i < fixedCount; i++)
                     {
-                        string missing = CheckAttributeValue(api, values, ReadAttributeArgument(api, sig, false, 0), ref count, 0);
+                        string missing = CheckAttributeValue(api, values, ReadAttributeArgument(api, sig, false, 0),
+                            optionalPatchTarget, ref count, 0);
                         if (missing != null)
                             return missing;
                     }
@@ -68,7 +80,7 @@ namespace Smm.Shared
                             throw InvalidImage();
                         var argument = ReadAttributeArgument(api, values, true, 0);
                         ReadAttributeString(values);
-                        string missing = CheckAttributeValue(api, values, argument, ref count, 0);
+                        string missing = CheckAttributeValue(api, values, argument, optionalPatchTarget, ref count, 0);
                         if (missing != null)
                             return missing;
                     }
@@ -130,28 +142,33 @@ namespace Smm.Shared
                 }
             }
 
-            // Framework and Harmony attributes use Int32 enums. Any blob that
-            // cannot be decoded is rejected without loading its dependencies.
-            return 0x08;
+            // These enum types in the bundled Harmony API have Int32 storage.
+            if (string.Equals(type.Assembly, "0Harmony", StringComparison.OrdinalIgnoreCase) &&
+                (type.Name == "HarmonyLib.MethodType" || type.Name == "HarmonyLib.ArgumentType" ||
+                 type.Name == "HarmonyLib.MethodDispatchType" || type.Name == "HarmonyLib.HarmonyReversePatchType"))
+                return 0x08;
+
+            throw new BadImageFormatException("A legacy attribute uses an enum whose storage could not be verified. This mod needs a 2.0 update.");
         }
 
         private string CheckAttributeValue(ModAssemblyMetadata api, BinaryReader reader, AttributeArgument argument,
-            ref int count, int depth)
+            bool optionalPatchTarget, ref int count, int depth)
         {
             CheckDepth(depth);
             switch (argument.Kind)
             {
                 case AttributeType:
-                    return CheckSerializedType(api, ReadAttributeString(reader), ref count, 0);
+                    return CheckSerializedType(api, ReadAttributeString(reader), optionalPatchTarget, ref count, 0);
                 case AttributeObject:
-                    return CheckAttributeValue(api, reader, ReadAttributeArgument(api, reader, true, depth + 1), ref count, depth + 1);
+                    return CheckAttributeValue(api, reader, ReadAttributeArgument(api, reader, true, depth + 1),
+                        optionalPatchTarget, ref count, depth + 1);
                 case AttributeArray:
                     int length = reader.ReadInt32();
                     if (length < -1 || length > reader.BaseStream.Length - reader.BaseStream.Position)
                         throw InvalidImage();
                     for (int i = 0; i < length; i++)
                     {
-                        string missing = CheckAttributeValue(api, reader, argument.Element, ref count, depth + 1);
+                        string missing = CheckAttributeValue(api, reader, argument.Element, optionalPatchTarget, ref count, depth + 1);
                         if (missing != null)
                             return missing;
                     }
@@ -188,7 +205,8 @@ namespace Smm.Shared
             return Encoding.UTF8.GetString(reader.ReadBytes((int)length));
         }
 
-        private static string CheckSerializedType(ModAssemblyMetadata api, string value, ref int count, int depth)
+        private static string CheckSerializedType(ModAssemblyMetadata api, string value, bool optionalPatchTarget,
+            ref int count, int depth)
         {
             CheckDepth(depth);
             if (string.IsNullOrEmpty(value))
@@ -233,7 +251,8 @@ namespace Smm.Shared
             {
                 count++;
                 uint definition;
-                if (!api._definitions.TryGetValue(name, out definition) || !api.IsAccessibleType(definition, 0))
+                if (!optionalPatchTarget &&
+                    (!api._definitions.TryGetValue(name, out definition) || !api.IsAccessibleType(definition, 0)))
                     return name;
             }
 
@@ -264,7 +283,7 @@ namespace Smm.Shared
                     else if (current == ']')
                         rank--;
                 }
-                string missing = CheckSerializedType(api, value.Substring(start, i - start), ref count, depth + 1);
+                string missing = CheckSerializedType(api, value.Substring(start, i - start), optionalPatchTarget, ref count, depth + 1);
                 if (missing != null)
                     return missing;
                 if (qualified)

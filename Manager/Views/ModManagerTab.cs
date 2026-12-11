@@ -1008,10 +1008,11 @@ namespace Manager.Views
             });
         }
 
-        /// <summary>Installs dropped .zip files or mod folders and turns each one on.</summary>
+        /// <summary>Installs ZIP files or mod folders and enables newly installed mods.</summary>
         public void InstallPackages(IList<string> packages)
         {
             List<string> installed = new List<string>();
+            List<string> replacements = new List<string>();
             List<string> failures = new List<string>();
             Cursor previous = Cursor.Current;
             Cursor.Current = Cursors.WaitCursor;
@@ -1023,7 +1024,7 @@ namespace Manager.Views
                     string error;
                     NexusInstallResult result = _installService.InstallLocalPackage(package, _settings.ModsPath, ConfirmReplace, out modId, out error);
                     if (result != null && !string.IsNullOrEmpty(modId))
-                        installed.Add(modId);
+                        (result.ReplacedExistingMod ? replacements : installed).Add(modId);
                     else if (!string.IsNullOrEmpty(error))
                         failures.Add(Path.GetFileName(package.TrimEnd('\\', '/')) + ": " + error);
                 }
@@ -1034,6 +1035,8 @@ namespace Manager.Views
             }
 
             RefreshMods();
+            string replacementNotice = replacements.Count == 0 ? string.Empty :
+                "Replaced " + JoinNames(replacements.ConvertAll(id => FindMod(id)?.DisplayName ?? "a mod")) + ".";
             if (installed.Count > 0)
             {
                 List<string> order = CurrentOrder();
@@ -1041,15 +1044,21 @@ namespace Manager.Views
                 foreach (string id in installed)
                 {
                     ModItem mod = FindMod(id);
-                    names.Add(mod != null ? mod.DisplayName : id);
-                    if (!order.Exists(delegate(string existing) { return string.Equals(existing, id, StringComparison.OrdinalIgnoreCase); }))
+                    names.Add(mod != null ? mod.DisplayName : "a mod");
+                    if (!order.Exists(existing => string.Equals(existing, id, StringComparison.OrdinalIgnoreCase)))
                         order.Add(id);
                 }
                 string description = "Installed " + JoinNames(names) + " and turned " + (names.Count == 1 ? "it" : "them") + " on.";
-                ApplyOrder(order, description, installed[installed.Count - 1]);
+                ApplyOrder(order, (description + " " + replacementNotice).TrimEnd(), installed[installed.Count - 1]);
+            }
+            else if (replacements.Count > 0)
+            {
+                if (_modList != null)
+                    _modList.SelectMod(replacements[replacements.Count - 1]);
+                ShowAction(NoticeKind.Success, replacementNotice, null, null);
             }
             if (failures.Count > 0)
-                ShowAction(NoticeKind.Error, (installed.Count > 0 ? "Some mods could not be installed. " : string.Empty) + string.Join(" ", failures.ToArray()), null, null);
+                ShowAction(NoticeKind.Error, (installed.Count + replacements.Count > 0 ? "Some mods could not be installed. " : string.Empty) + string.Join(" ", failures.ToArray()), null, null);
         }
 
         private bool ConfirmReplace(string modName, string existingPath)

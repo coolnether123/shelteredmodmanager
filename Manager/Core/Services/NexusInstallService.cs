@@ -15,6 +15,7 @@ namespace Manager.Core.Services
     {
         public string InstalledPath { get; set; }
         public string BackupPath { get; set; }
+        public bool ReplacedExistingMod { get { return BackupPath != null; } }
         public string DownloadedArchivePath { get; set; }
         public string VerificationSummary { get; set; }
     }
@@ -50,6 +51,8 @@ namespace Manager.Core.Services
     {
         private readonly IArchiveExtractor _archiveExtractor;
         private readonly Action<string, string> _downloadArchive;
+        // Tests end the installer process at these boundaries, before cleanup can run.
+        internal Action<string> SwapCheckpoint { get; set; }
 
         // limit-justified: Bound disk usage from untrusted mod packages on both routes.
         private const int MaximumEntries = 20000;
@@ -235,9 +238,8 @@ namespace Manager.Core.Services
             string targetFolderName = ResolveInstallFolderName(sourceModRoot, extractPath, sourceAbout, mod);
             string targetPath = ResolveTargetPath(modsPath, targetContext, targetFolderName);
             string backupPath = null;
-            string stagedPath = null;
-            bool movedToBackup = false;
-            bool published = false;
+            string attempt = null;
+            bool preserveJournal = false;
             string verificationSummary = string.Empty;
 
             Monitor.Enter(InstallSwapLock);
@@ -275,8 +277,8 @@ namespace Manager.Core.Services
 
                 // Stage and verify the complete replacement on the same volume
                 // before moving the player's installed package.
-                string stagingRoot = Path.Combine(modsPath, "_smm_staging");
-                stagedPath = Path.Combine(stagingRoot, attemptId);
+                attempt = CreateSwapAttempt(modsPath, attemptId);
+                string stagedPath = Path.Combine(attempt, "payload");
                 CopyDirectoryRecursive(sourceModRoot, stagedPath);
                 PreserveRuntimeFiles(hadInstalledMod ? targetPath : null, stagedPath, migrating);
                 if (!VerifyInstalledMod(sourceModRoot, stagedPath, mod, file, sourceModId, out verificationSummary, out errorMessage))
@@ -286,38 +288,22 @@ namespace Manager.Core.Services
                 }
                 WritePackageInventory(sourceModRoot, stagedPath);
 
-                if (hadInstalledMod)
-                {
-                    // Directory.Move is atomic only within one volume. Keep the
-                    // rollback copy beside the configured mods so a Manager on
-                    // another drive can still update the game safely.
-                    var backupRoot = Path.Combine(modsPath, "_smm_backup");
-                    if (!Directory.Exists(backupRoot))
-                        Directory.CreateDirectory(backupRoot);
-
-                    backupPath = CreateUniqueBackupPath(backupRoot, targetFolderName);
-
-                    Directory.Move(targetPath, backupPath);
-                    movedToBackup = true;
-                }
-
-                Directory.Move(stagedPath, targetPath);
-                published = true;
-                if (replacesAlias)
-                    new LoadOrderService().ReplaceModId(modsPath, targetContext.ExpectedLocalModId, sourceModId);
+                if (!PublishVerifiedPackage(modsPath, attempt, targetPath,
+                    replacesAlias ? targetContext.ExpectedLocalModId : null, sourceModId,
+                    out backupPath, out preserveJournal, out errorMessage))
+                    return null;
                 PruneModBackups(backupPath, sourceModId);
             }
             catch (Exception ex)
             {
                 errorMessage = "Install failed: " + ex.Message;
-                if (movedToBackup || published)
-                    RestoreBackupAfterFailedInstall(targetPath, backupPath, movedToBackup, ref errorMessage);
                 return null;
             }
             finally
             {
+                if (!preserveJournal)
+                    TryDeleteDirectory(attempt);
                 Monitor.Exit(InstallSwapLock);
-                TryDeleteDirectory(stagedPath);
                 TryDeleteDirectory(extractPath);
                 TryDeleteFile(archivePath);
             }
@@ -622,27 +608,48 @@ namespace Manager.Core.Services
             }
         }
 
-        private static bool PublishLocalPackage(string source, string modsPath, string target, bool migrating, string replacedId, string modId,
+        private static string CreateSwapAttempt(string modsPath, string attemptId)
+        {
+            string stagingRoot = Path.Combine(modsPath, "_smm_staging");
+            EnsureOrdinaryDirectory(stagingRoot);
+            return Path.Combine(stagingRoot, LocalSwapPrefix + attemptId);
+        }
+
+        private bool PublishLocalPackage(string source, string modsPath, string target, bool migrating, string replacedId, string modId,
             out string backup, out string error)
         {
             backup = null;
-            error = null;
-            string stagingRoot = Path.Combine(modsPath, "_smm_staging");
-            string attempt = Path.Combine(stagingRoot, LocalSwapPrefix + Guid.NewGuid().ToString("N"));
+            string attempt = CreateSwapAttempt(modsPath, Guid.NewGuid().ToString("N"));
             string payload = Path.Combine(attempt, "payload");
             bool preserveJournal = false;
-            bool published = false;
             try
             {
-                EnsureOrdinaryDirectory(stagingRoot);
                 CopyDirectoryRecursive(source, payload);
-                bool replacing = Directory.Exists(target);
-                PreserveRuntimeFiles(replacing ? target : null, payload, migrating);
+                PreserveRuntimeFiles(Directory.Exists(target) ? target : null, payload, migrating);
                 if (!VerifyCopiedFiles(source, payload, out error))
                     return false;
                 WritePackageInventory(source, payload);
+                return PublishVerifiedPackage(modsPath, attempt, target, replacedId, modId,
+                    out backup, out preserveJournal, out error);
+            }
+            finally
+            {
+                if (!preserveJournal)
+                    TryDeleteDirectory(attempt);
+            }
+        }
 
-                if (replacing)
+        private bool PublishVerifiedPackage(string modsPath, string attempt, string target, string replacedId, string modId,
+            out string backup, out bool preserveJournal, out string error)
+        {
+            backup = null;
+            error = null;
+            preserveJournal = false;
+            bool published = false;
+            string payload = Path.Combine(attempt, "payload");
+            try
+            {
+                if (Directory.Exists(target))
                 {
                     string backupRoot = Path.Combine(modsPath, "_smm_backup");
                     EnsureOrdinaryDirectory(backupRoot);
@@ -658,12 +665,17 @@ namespace Manager.Core.Services
                     AtomicFile.WriteAllText(Path.Combine(attempt, PendingSwapFile), new JavaScriptSerializer().Serialize(receipt));
                     Directory.Move(target, backup);
                     preserveJournal = true;
+                    SwapCheckpoint?.Invoke("backup");
                 }
 
                 Directory.Move(payload, target);
                 published = true;
+                SwapCheckpoint?.Invoke("publish");
                 if (replacedId != null)
+                {
                     new LoadOrderService().ReplaceModId(modsPath, replacedId, modId);
+                    SwapCheckpoint?.Invoke("order");
+                }
                 preserveJournal = false;
                 return true;
             }
@@ -678,6 +690,7 @@ namespace Manager.Core.Services
                             Directory.Move(target, payload);
                         Directory.Move(backup, target);
                         preserveJournal = false;
+                        error += " Backup restored after failed install.";
                     }
                     catch (Exception restoreError)
                     {
@@ -685,11 +698,6 @@ namespace Manager.Core.Services
                     }
                 }
                 return false;
-            }
-            finally
-            {
-                if (!preserveJournal)
-                    TryDeleteDirectory(attempt);
             }
         }
 
@@ -924,61 +932,6 @@ namespace Manager.Core.Services
             }
 
             return candidate;
-        }
-
-        private static void RestoreBackupAfterFailedInstall(string targetPath, string backupPath, bool movedToBackup, ref string errorMessage)
-        {
-            if (string.IsNullOrEmpty(targetPath))
-                return;
-
-            try
-            {
-                if (movedToBackup)
-                {
-                    TryDeleteDirectory(targetPath);
-                    if (!string.IsNullOrEmpty(backupPath) && Directory.Exists(backupPath))
-                    {
-                        Directory.Move(backupPath, targetPath);
-                        AppendInstallRollbackMessage(ref errorMessage, "Backup restored after failed install.");
-                    }
-                    else
-                    {
-                        AppendInstallRollbackMessage(ref errorMessage, "Backup was moved but could not be found for restore.");
-                    }
-                    return;
-                }
-
-                if (string.IsNullOrEmpty(backupPath))
-                {
-                    bool removedFailedInstall = Directory.Exists(targetPath);
-                    TryDeleteDirectory(targetPath);
-                    if (removedFailedInstall)
-                    {
-                        AppendInstallRollbackMessage(ref errorMessage, "Removed failed install.");
-                        System.Diagnostics.Debug.WriteLine("Nexus install rollback: removed failed install at " + targetPath);
-                    }
-                    return;
-                }
-
-                AppendInstallRollbackMessage(ref errorMessage, "Existing install was left in place because backup creation did not complete.");
-            }
-            catch (Exception restoreEx)
-            {
-                string restoreMessage = " Backup restore failed. Backup: " + backupPath + ". " + restoreEx.Message;
-                errorMessage = string.IsNullOrEmpty(errorMessage)
-                    ? restoreMessage.Trim()
-                    : errorMessage + restoreMessage;
-            }
-        }
-
-        private static void AppendInstallRollbackMessage(ref string errorMessage, string message)
-        {
-            if (string.IsNullOrEmpty(message))
-                return;
-
-            errorMessage = string.IsNullOrEmpty(errorMessage)
-                ? message
-                : errorMessage + " " + message;
         }
 
         private static bool VerifyInstalledMod(

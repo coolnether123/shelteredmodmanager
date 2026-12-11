@@ -143,7 +143,12 @@ namespace Manager.Core.Services
         {
             Array.Sort(directories, StringComparer.OrdinalIgnoreCase);
             var copies = directories.Where(dir => !ModPackageSafety.IsReservedModFolderName(Path.GetFileName(dir)))
-                .Select(dir => ReadCopy(dir, false, metadata)).Where(copy => copy != null);
+                .Select(dir =>
+                {
+                    var copy = ReadCopy(dir, false, metadata);
+                    Program.ReportUpdateStartupProgress();
+                    return copy;
+                }).Where(copy => copy != null);
             var pending = new List<Notice>();
             var losers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var group in copies.GroupBy(copy => copy.Id, StringComparer.OrdinalIgnoreCase))

@@ -133,6 +133,8 @@ internal static class LegacyModMigrationFixture
             CheckImportedNexusUpgrade(args[0], args[1]);
             var legacy = CreateMod("fixture.legacy", "Legacy Pantry");
             var split = CreateMod("fixture.split", "Legacy Storage");
+            var legacyPatch = CreateMod("fixture.legacy-patch", "Legacy Patch Target");
+            var legacyPreset = CreateMod("fixture.legacy-preset", "Legacy Settings Preset");
             var broken = CreateMod("fixture.broken", "Truncated Package");
             var locked = CreateMod("fixture.locked", "Unreadable Package");
             var failed = CreateMod("fixture.failed", "Failed Startup");
@@ -141,6 +143,8 @@ internal static class LegacyModMigrationFixture
             var harmony = CreateMod("com.harmony.0harmony", "Harmony");
             File.Copy("LegacyPlugin.dll", Path.Combine(legacy.AssembliesPath, "LegacyPlugin.dll"));
             File.Copy("LegacySheltered.dll", Path.Combine(split.AssembliesPath, "LegacySheltered.dll"));
+            File.Copy("LegacyPatchTarget.dll", Path.Combine(legacyPatch.AssembliesPath, "LegacyPatchTarget.dll"));
+            File.Copy("LegacySettingsPreset.dll", Path.Combine(legacyPreset.AssembliesPath, "LegacySettingsPreset.dll"));
             File.Copy("PackageHelper.dll", Path.Combine(legacy.AssembliesPath, "00-PackageHelper.dll"));
             File.Copy("CurrentPlugin.dll", Path.Combine(current.AssembliesPath, "CurrentPlugin.dll"));
             File.Copy("FailedPlugin.dll", Path.Combine(failed.AssembliesPath, "FailedPlugin.dll"));
@@ -150,7 +154,8 @@ internal static class LegacyModMigrationFixture
             string lockedDll = Path.Combine(locked.AssembliesPath, "Locked.dll");
             File.Copy("PackageHelper.dll", lockedDll);
 
-            var scanner = new ModDiscoveryService("2.0.0.0");
+            var scanner = new ModDiscoveryService(new Dictionary<string, string> { { "ModAPI", "2.0.0.0" } },
+                typeof(ModEntry).Assembly.Location);
             var mods = scanner.DiscoverMods(Path.GetFullPath("mods"));
             var order = new LoadOrderService();
             string modsPath = Path.GetFullPath("mods");
@@ -166,6 +171,13 @@ internal static class LegacyModMigrationFixture
                 reference => reference.ApiName == "ShelteredAPI" && reference.ApiVersion.StartsWith("0.")),
                 "The shipped ShelteredAPI 0.x reference is identified");
             Check(!IsLoaded("LegacyPlugin") && !IsLoaded("LegacySheltered"), "Manager metadata inspection never loads legacy DLLs");
+            Check(!IsLoaded("LegacyPatchTarget") && !IsLoaded("LegacySettingsPreset"),
+                "The compatibility check inspects both attribute fixtures without loading them");
+            var patchItem = mods.Find(mod => mod.Id == legacyPatch.Id);
+            var presetItem = mods.Find(mod => mod.Id == legacyPreset.Id);
+            Check(presetItem.RequiresSmm2Update &&
+                presetItem.ApiCompatibility.UnresolvedReference == "ModAPI.Spine.UI.SpineWidgetFactory",
+                "Manager blocks the unresolved settings preset attribute");
 
             var managerType = typeof(ModRuntime).Assembly.GetType("ModAPI.Core.PluginManager", true);
             var manager = managerType.GetMethod("getInstance").Invoke(null, null);
@@ -180,20 +192,25 @@ internal static class LegacyModMigrationFixture
             Check(snapshots.Length == 1 &&
                 File.ReadAllText(Path.Combine(snapshots[0], "saves/slot.dat")) == "fixture save",
                 "The runtime guard publishes a save snapshot before plugin loading");
-            var entries = new List<ModEntry> { legacy, split, broken, locked, failed, current, library, harmony };
+            var entries = new List<ModEntry> { legacy, split, legacyPatch, legacyPreset, broken, locked, failed, current, library, harmony };
             managerType.GetProperty("LoadedMods").GetSetMethod(true).Invoke(null, new object[] { entries });
 
             using (File.Open(lockedDll, FileMode.Open, FileAccess.Read, FileShare.None))
             {
                 var prepared = managerType.GetMethod("PrepareModLoads", Internal | BindingFlags.Instance)
                     .Invoke(manager, new object[] { entries });
-                Check(((IList)prepared).Count == 4, "Only the four compatible packages are prepared");
                 managerType.GetMethod("ActivatePreparedMods", Internal | BindingFlags.Instance)
                     .Invoke(manager, new[] { prepared });
+                Check(legacyPatch.CompatibilityMode == ModCompatibilityMode.Legacy122 && File.Exists("legacy-patch-started"),
+                    "The legacy plugin reaches Start in compatibility mode with an unresolved Harmony target");
+                Check(((IList)prepared).Count == 5, "Only the five compatible packages are prepared");
             }
 
             Check(!IsLoaded("LegacyPlugin") && !IsLoaded("LegacySheltered") && !IsLoaded("PackageHelper"),
                 "No DLL from legacy or unreadable packages is loaded");
+            Check(patchItem.ApiCompatibility.RunsInLegacyMode && !patchItem.RequiresSmm2Update,
+                "Manager also reports compatibility mode for the unresolved Harmony target");
+            Check(!IsLoaded("LegacySettingsPreset"), "The unresolved settings preset blocks the package before loading");
             Check(File.Exists("initialized") && File.Exists("started"), "The 2.0 neighbour completes Initialize and Start");
             Check(File.Exists("failed-start"), "The startup failure fixture reaches Start");
             string log = File.ReadAllText(Path.Combine("SMM", "mod_manager.log"));

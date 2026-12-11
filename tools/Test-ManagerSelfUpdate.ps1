@@ -4,7 +4,8 @@ param(
     [string]$PublishedRc6Package,
     [string]$CompiledSmm,
     [switch]$ReviewOnly,
-    [switch]$HungStartupOnly
+    [switch]$HungStartupOnly,
+    [switch]$SlowStartupOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -66,6 +67,49 @@ function Invoke-Updater {
     )
     $process = Start-Process -FilePath $updater -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
     return $process.ExitCode
+}
+
+function Test-SlowStartup {
+    $slowRoot = Join-Path $testRoot 'slow-startup'
+    $current = Join-Path $slowRoot 'SMM'
+    $staged = Join-Path $slowRoot 'staged-SMM'
+    $backup = Join-Path $slowRoot 'backup-SMM'
+    $slow = Join-Path $testRoot 'SlowHealthyManager.exe'
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Threading;
+
+public static class SlowHealthyManager
+{
+    public static void Main(string[] args)
+    {
+        int index = Array.IndexOf(args, "--update-health-file");
+        if (index < 0 || index + 1 == args.Length)
+            return;
+
+        string ready = args[index + 1];
+        // Model a library discovery with regular work and readiness after 60 s.
+        for (int scan = 0; scan < 6; scan++)
+        {
+            File.AppendAllText(ready + ".progress", ".");
+            Thread.Sleep(11000);
+        }
+        File.WriteAllText(ready, "ready");
+        Thread.Sleep(2000);
+    }
+}
+'@ -OutputAssembly $slow -OutputType WindowsApplication
+    New-TestTree -Root $current
+    New-TestTree -Root $staged -ManagerPath $slow
+    $marker = Join-Path $current 'known-good.dll'
+    [IO.File]::WriteAllText($marker, 'previous installation')
+    $exitCode = Invoke-Updater -Current $current -Staged $staged -Backup $backup
+    if ($exitCode -ne 0 -or (Test-Path -LiteralPath $marker) -or
+        -not (Test-Path -LiteralPath (Join-Path $backup 'known-good.dll'))) {
+        throw "The updater rolled back a Manager that kept reporting startup progress (exit $exitCode)."
+    }
+    Write-Host 'Slow Manager startup with progress passed.'
 }
 
 function Test-HungStartup {
@@ -304,6 +348,11 @@ public static class FakeHealthyManager
     Add-Type -TypeDefinition 'public static class FakeEarlyExitManager { public static void Main(string[] args) { for (int i=0; i+1<args.Length; i++) if(args[i]=="--update-health-file") { System.IO.File.WriteAllText(args[i+1], "ready"); return; } } }' -OutputAssembly $earlyExitManagerPath -OutputType ConsoleApplication
     $env:SMM_UPDATER_NO_UI = '1'
 
+    if ($SlowStartupOnly) {
+        Test-SlowStartup
+        return
+    }
+
     if ($HungStartupOnly) {
         Test-HungStartup
         Write-Host 'Hung Manager rollback passed.'
@@ -412,8 +461,9 @@ public static class FakeHealthyManager
     if ($exitCode -ne 0) { throw "Cross-volume-capable update returned exit code $exitCode." }
     if (-not (Test-Path -LiteralPath (Join-Path $crossCurrent 'cross-volume.dll'))) { throw 'Cross-volume staging payload was not promoted.' }
 
+    Test-SlowStartup
     Test-HungStartup
-    Write-Host 'Manager self-update process tests passed: 6 scenarios.'
+    Write-Host 'Manager self-update process tests passed: 7 scenarios.'
     if ($CandidatePackage) { Test-Rc6Upgrade }
     Test-RecoveryAcrossUpdates
 }

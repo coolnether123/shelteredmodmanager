@@ -42,6 +42,7 @@ namespace Manager.Core.Services
             try
             {
                 // The duplicate check already read About.json for every mod folder.
+                Program.ReportUpdateStartupProgress();
                 var metadata = new Dictionary<string, DuplicateModGuard.ModMetadata>(StringComparer.Ordinal);
                 string[] directories = DuplicateModGuard.Shared.ScanForDiscovery(modsRootPath, metadata);
                 var compatibility = CreateLegacyCompatibilityCheck();
@@ -54,6 +55,7 @@ namespace Manager.Core.Services
                         continue;
 
                     var mod = DiscoverMod(dir, metadata[dir], compatibility);
+                    Program.ReportUpdateStartupProgress();
                     if (mod != null)
                     {
                         mods.Add(mod);

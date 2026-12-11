@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Windows.Forms;
 using System.Reflection;
 using System.IO;
@@ -13,6 +14,8 @@ namespace Manager
     {
         private const string InstanceMutexName = @"Local\ShelteredModManager.ManagerGUI";
         private static Mutex _instanceMutex;
+        private static string _updateProgressFile;
+        private static readonly Stopwatch UpdateProgressInterval = new Stopwatch();
 
         /// <summary>
         /// The main entry point for the application.
@@ -74,14 +77,19 @@ namespace Manager
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
+                bool reportUpdateHealth = IsSafeUpdateHealthPath(updateHealthFile);
+                if (reportUpdateHealth)
+                    _updateProgressFile = updateHealthFile + ".progress";
+
                 MainForm mainForm;
                 using (ManagerTiming.Phase("form construction"))
                     mainForm = new MainForm(nexusLink);
                 ManagerTiming.FormConstructed();
-                if (IsSafeUpdateHealthPath(updateHealthFile))
+                if (reportUpdateHealth)
                 {
                     mainForm.Shown += delegate
                     {
+                        _updateProgressFile = null;
                         try
                         {
                             Directory.CreateDirectory(Path.GetDirectoryName(updateHealthFile));
@@ -115,6 +123,23 @@ namespace Manager
                     _instanceMutex = null;
                 }
             }
+        }
+
+        internal static void ReportUpdateStartupProgress()
+        {
+            if (_updateProgressFile == null || (UpdateProgressInterval.IsRunning &&
+                UpdateProgressInterval.ElapsedMilliseconds < 1000))
+                return;
+
+            UpdateProgressInterval.Reset();
+            UpdateProgressInterval.Start();
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(_updateProgressFile));
+                File.AppendAllText(_updateProgressFile, ".");
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         private static bool IsSafeUpdateHealthPath(string path)

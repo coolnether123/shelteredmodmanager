@@ -133,6 +133,12 @@ namespace Manager.Core.Services
         {
             var mod = ModItem.FromAbout(about, root, null);
             var references = AssemblyVersionChecker.ScanModAssemblies(root);
+            if (references.Exists(reference => reference.InspectionFailure != null))
+            {
+                error = "This mod's files are damaged or incomplete. Download it again.";
+                return false;
+            }
+
             if (IsLegacyVersion(mod.DeclaredModApiVersion) || IsLegacyVersion(mod.DeclaredShelteredApiVersion) ||
                 references.Exists(reference => IsLegacyVersion(reference.ApiVersion)))
             {

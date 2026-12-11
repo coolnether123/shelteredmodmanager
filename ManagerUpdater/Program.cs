@@ -342,12 +342,14 @@ namespace ManagerUpdater
             });
             if (process == null)
                 throw new InvalidOperationException("Manager.exe could not be restarted.");
+            string progressFile = healthFile + ".progress";
             try
             {
                 // The main window signals readiness before first-run prompts.
-                // limit-justified: The update must stop waiting and release its installation lock when startup hangs.
-                var startupLimit = TimeSpan.FromSeconds(60);
-                var elapsed = Stopwatch.StartNew();
+                // Keep the existing rollback interval for an unresponsive startup.
+                var stallInterval = TimeSpan.FromSeconds(60);
+                var quietTime = Stopwatch.StartNew();
+                long lastProgress = 0;
                 while (true)
                 {
                     if (File.Exists(healthFile))
@@ -359,10 +361,16 @@ namespace ManagerUpdater
                     }
                     if (process.WaitForExit(200))
                         throw new InvalidOperationException("The updated manager exited before reporting a healthy startup.");
-                    if (elapsed.Elapsed >= startupLimit)
+                    long progress = ReadStartupProgress(progressFile);
+                    if (progress > lastProgress)
                     {
-                        log.Write("Manager startup health signal timed out after " + elapsed.Elapsed.TotalSeconds +
-                            " seconds (limit " + startupLimit.TotalSeconds + ").");
+                        lastProgress = progress;
+                        quietTime.Reset();
+                        quietTime.Start();
+                    }
+                    if (quietTime.Elapsed >= stallInterval)
+                    {
+                        log.Write("Manager stopped reporting startup progress for " + quietTime.Elapsed.TotalSeconds + " seconds.");
                         try
                         {
                             if (!process.HasExited)
@@ -375,7 +383,7 @@ namespace ManagerUpdater
                             if (!process.HasExited)
                                 throw new ManagerStillRunningException(ex);
                         }
-                        throw new TimeoutException("The updated Manager did not report startup within one minute.");
+                        throw new TimeoutException("The updated Manager stopped making startup progress.");
                     }
                 }
             }
@@ -383,7 +391,15 @@ namespace ManagerUpdater
             {
                 process.Dispose();
                 TryDeleteFile(healthFile);
+                TryDeleteFile(progressFile);
             }
+        }
+
+        private static long ReadStartupProgress(string path)
+        {
+            try { return new FileInfo(path).Length; }
+            catch (IOException) { return 0; }
+            catch (UnauthorizedAccessException) { return 0; }
         }
 
         private sealed class ManagerStillRunningException : IOException

@@ -6,7 +6,9 @@ public static class NewGameOrdering
 {
     public sealed class ModData
     {
+        public static int Constructions;
         public int Value = 7;
+        public ModData() { Constructions++; }
     }
 
     public static int Main()
@@ -19,8 +21,23 @@ public static class NewGameOrdering
         var saveType = api.GetType("ModAPI.Persistence.SaveSystemImpl", true);
         var saves = (ISaveSystem)saveType.GetMethod("GetForMod", BindingFlags.Static | BindingFlags.NonPublic)
             .Invoke(null, new object[] { "test.new-game" });
-        var data = new ModData();
-        saves.RegisterModData("fixture", data);
+        int invalid = 0;
+        foreach (string key in new[] { null, "" })
+        {
+            try { saves.RegisterModData<ModData>(key); }
+            catch (ArgumentException ex)
+            {
+                if (ex.ParamName == "key")
+                    invalid++;
+            }
+        }
+        if (invalid != 2 || ModData.Constructions != 0)
+        {
+            Console.Error.WriteLine("FAIL RegisterModData must reject null and empty keys before construction.");
+            return 1;
+        }
+        Console.WriteLine("RegisterModData empty key: 2 passed, 0 failed.");
+        var data = saves.RegisterModData<ModData>("fixture");
         int observed = -1;
         int calls = 0;
         Action subscriber = delegate

@@ -160,6 +160,9 @@ namespace ModAPI.Core
         {
             if (saveSystem == null) throw new ArgumentNullException("saveSystem");
 
+            if (string.IsNullOrEmpty(key))
+                throw new ArgumentException("A save data key is required.", nameof(key));
+
             T data = new T();
             saveSystem.RegisterModData(key, data);
             return data;
