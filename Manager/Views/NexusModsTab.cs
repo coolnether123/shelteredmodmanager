@@ -981,7 +981,7 @@ namespace Manager.Views
             }
             if (_currentMode == NexusViewMode.Updates)
             {
-                title = "No updates found";
+                title = enabled ? "No updates found" : "Nexus is off";
                 message = enabled
                     ? "Every installed mod that is linked to Nexus is up to date."
                     : "Turn on Nexus features in Settings to check installed mods for updates.";
@@ -992,7 +992,10 @@ namespace Manager.Views
                 string feed = _feedStatusLabel.Text ?? string.Empty;
                 title = "Nothing to show yet";
                 if (!enabled)
+                {
+                    title = "Nexus is off";
                     message = "Turn on Nexus features in Settings to browse the latest Sheltered mods.";
+                }
                 else if (feed.IndexOf("loading", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     title = "Loading";
@@ -1025,7 +1028,7 @@ namespace Manager.Views
                 string title;
                 string message;
                 DescribeEmptyList(out title, out message);
-                _listEmptyLabel.Text = title + "\r\n" + message;
+                _listEmptyLabel.Text = title;
             }
             _listEmptyLabel.Visible = empty;
         }
@@ -1770,14 +1773,15 @@ namespace Manager.Views
                 return;
 
             _managerUpdatePromptedVersion = version;
-            string message =
-                "Sheltered Mod Manager " + version + " is available." + Environment.NewLine + Environment.NewLine +
-                "Yes installs it automatically." + Environment.NewLine +
-                "No lets you choose a downloaded ZIP." + Environment.NewLine +
-                "Cancel closes this message." + Environment.NewLine + Environment.NewLine +
-                "Either installation method keeps your settings and a rollback copy. The manager restarts after installation.";
-            DialogResult choice = MessageBox.Show(this, message, "SMM update available",
-                MessageBoxButtons.YesNoCancel, MessageBoxIcon.Information);
+            DialogResult choice;
+            using (ManagerDialog dialog = new ManagerDialog("Manager update", "Sheltered Mod Manager " + version + " is available",
+                "The Manager will restart after installation. Your settings and a rollback copy are kept."))
+            {
+                dialog.AddButton("Install and restart", DialogResult.Yes, ActionButtonKind.Primary);
+                dialog.AddButton("Choose a ZIP…", DialogResult.No, ActionButtonKind.Secondary);
+                dialog.AddButton("Cancel", DialogResult.Cancel, ActionButtonKind.Quiet);
+                choice = dialog.ShowDialog(this);
+            }
             if (choice == DialogResult.Yes)
                 BeginManagerUpdate(remote, replacement);
             else if (choice == DialogResult.No)
@@ -2144,8 +2148,8 @@ namespace Manager.Views
                     _managerUpdateInProgress = false;
                     _managerStatusLabel.Text = "SMM: update failed";
                     EmitActivity("SMM update failed: " + (message ?? "Unknown error."));
-                    MessageBox.Show(this, message ?? "The manager update failed.",
-                        "SMM Update Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    ManagerDialog.ShowNotice(this, "Manager update failed",
+                        message ?? "Try checking for a Manager update again.");
                 });
             }
             catch { }
@@ -2242,22 +2246,21 @@ namespace Manager.Views
             string message =
                 "Nexus has a " + channel + " file for " + modName + "." + Environment.NewLine + Environment.NewLine +
                 "Prerelease file: " + FormatNexusFileLabel(prereleaseFile) + Environment.NewLine +
-                stableText + Environment.NewLine + Environment.NewLine;
+                stableText;
 
-            if (stableFile != null)
+            using (ManagerDialog dialog = new ManagerDialog("Nexus download", "Choose a release", message))
             {
-                message += "Choose Yes to install the " + channel + " file, No to install the stable file, or Cancel to stop.";
-                DialogResult result = MessageBox.Show(this, message, "Install Nexus prerelease?", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                if (stableFile != null)
+                    dialog.AddButton("Install stable", DialogResult.No, ActionButtonKind.Primary);
+                dialog.AddButton("Install prerelease", DialogResult.Yes, ActionButtonKind.Secondary);
+                dialog.AddButton("Cancel", DialogResult.Cancel, ActionButtonKind.Quiet);
+                DialogResult result = dialog.ShowDialog(this);
                 if (result == DialogResult.Yes)
                     return NexusInstallFileChoice.Prerelease;
                 if (result == DialogResult.No)
                     return NexusInstallFileChoice.Stable;
                 return NexusInstallFileChoice.Cancel;
             }
-
-            message += "Choose Yes to install the " + channel + " file, or No to stop.";
-            DialogResult prereleaseOnlyResult = MessageBox.Show(this, message, "Install Nexus prerelease?", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-            return prereleaseOnlyResult == DialogResult.Yes ? NexusInstallFileChoice.Prerelease : NexusInstallFileChoice.Cancel;
         }
 
         private void OpenPageButton_Click(object sender, EventArgs e)

@@ -37,7 +37,7 @@ namespace Manager
         private Label _statusLabel;
         private Label _modsCountLabel;
         private Label _modApiVersionLabel;
-        private Label _nexusUpdatesLabel;
+        private ThemedLinkLabel _nexusUpdatesLabel;
         private TableLayoutPanel _headerStatusPanel;
         private ModManagerTab _modManagerTab;
         private ContentWorkshopTab _contentWorkshopTab;
@@ -354,7 +354,7 @@ namespace Manager
             this._titleLabel = new System.Windows.Forms.Label();
             this._subtitleLabel = new System.Windows.Forms.Label();
             this._headerStatusPanel = new System.Windows.Forms.TableLayoutPanel();
-            this._nexusUpdatesLabel = new System.Windows.Forms.Label();
+            this._nexusUpdatesLabel = new ThemedLinkLabel();
             this._modApiVersionLabel = new System.Windows.Forms.Label();
             this._modsCountLabel = new System.Windows.Forms.Label();
             this._statusLabel = new System.Windows.Forms.Label();
@@ -404,7 +404,7 @@ namespace Manager
             this.headerPanel.Name = "headerPanel";
             this.headerPanel.Padding = new System.Windows.Forms.Padding(16, 8, 16, 8);
             this.headerPanel.Size = new System.Drawing.Size(1182, 80);
-            this.headerPanel.TabIndex = 1;
+            this.headerPanel.TabIndex = 0;
             //
             // _logoBox
             //
@@ -425,12 +425,13 @@ namespace Manager
             this._titleLabel.TabIndex = 1;
             this._titleLabel.Text = "Sheltered Mod Manager";
             this._titleLabel.UseMnemonic = false;
+            this._titleLabel.SizeChanged += delegate { _subtitleLabel.Top = _titleLabel.Bottom + 2; };
             //
             // _subtitleLabel
             //
             this._subtitleLabel.AutoSize = true;
             this._subtitleLabel.Font = Manager.Controls.ManagerTheme.UiFont(9F);
-            this._subtitleLabel.Location = new System.Drawing.Point(74, 44);
+            this._subtitleLabel.Location = new System.Drawing.Point(72, 44);
             this._subtitleLabel.Name = "_subtitleLabel";
             this._subtitleLabel.Text = "Version " + APP_VERSION;
             this._subtitleLabel.UseMnemonic = false;
@@ -465,9 +466,10 @@ namespace Manager
             this._nexusUpdatesLabel.Margin = new System.Windows.Forms.Padding(0);
             this._nexusUpdatesLabel.Name = "_nexusUpdatesLabel";
             this._nexusUpdatesLabel.TabIndex = 3;
-            this._nexusUpdatesLabel.Text = "Nexus: not checked yet";
+            this._nexusUpdatesLabel.Text = "Nexus updates pending";
             this._nexusUpdatesLabel.UseMnemonic = false;
-            this._nexusUpdatesLabel.Cursor = System.Windows.Forms.Cursors.Hand;
+            this._nexusUpdatesLabel.LinkBehavior = LinkBehavior.HoverUnderline;
+            this._nexusUpdatesLabel.TabStop = true;
             //
             // _modApiVersionLabel
             //
@@ -520,7 +522,7 @@ namespace Manager
             this._tabControl.Padding = new System.Drawing.Point(15, 8);
             this._tabControl.SelectedIndex = 0;
             this._tabControl.Size = new System.Drawing.Size(1182, 608);
-            this._tabControl.TabIndex = 0;
+            this._tabControl.TabIndex = 1;
             this._tabControl.AccessibleName = "Manager sections";
             // 
             // _gameSetupPage
@@ -660,6 +662,8 @@ namespace Manager
             // 
             // MainForm
             // 
+            this.AutoScaleDimensions = new SizeF(96f, 96f);
+            this.AutoScaleMode = AutoScaleMode.Dpi;
             this.ClientSize = new System.Drawing.Size(1182, 703);
             this.Controls.Add(this._tabControl);
             this.Controls.Add(this.headerPanel);
@@ -738,7 +742,7 @@ namespace Manager
                     _modManagerTab.CancelPendingList();
             };
             _nexusTab.BatchInstallFinished += delegate { _modManagerTab.ApplyPendingList(); };
-            _nexusUpdatesLabel.Click += delegate
+            _nexusUpdatesLabel.LinkClicked += delegate
             {
                 _tabControl.SelectedTab = _nexusPage;
                 _nexusTab.ShowUpdates();
@@ -1066,6 +1070,8 @@ namespace Manager
             _gameSetupTab.DeveloperMode = developer;
             _modManagerTab.DeveloperMode = developer;
             _nexusTab.DeveloperMode = developer;
+            ApplyHeaderStatusVisibility();
+            UpdateLoaderDetails();
         }
 
         private void ApplyPublishTabVisibility()
@@ -1073,7 +1079,7 @@ namespace Manager
             if (_tabControl == null || _nexusUploadPage == null)
                 return;
 
-            bool shouldShow = _settings != null && _settings.EnableNexusIntegration && _settings.EnableExperimentalPublishTab;
+            bool shouldShow = _settings != null && _settings.DevMode && _settings.EnableNexusIntegration && _settings.EnableExperimentalPublishTab;
             bool isShown = _tabControl.TabPages.Contains(_nexusUploadPage);
 
             if (shouldShow == isShown)
@@ -1300,6 +1306,7 @@ namespace Manager
                 return;
             }
 
+            _gameSetupTab.ReportLaunchStatus(NoticeKind.Info, "Starting Sheltered and checking that mods load…");
             var context = new ModLaunchVerificationContext();
             context.Process = process;
             context.GameDir = gameDir;
@@ -1330,12 +1337,15 @@ namespace Manager
                     if (status.StartupComplete)
                     {
                         _gameSetupTab.Log(status.Message);
+                        _gameSetupTab.ReportLaunchStatus(NoticeKind.Success, "Sheltered started with the mod loader.");
                         return;
                     }
 
                     if (status.Fatal)
                     {
                         _gameSetupTab.Log("SMM failed to load: " + status.Message);
+                        _gameSetupTab.ReportLaunchStatus(NoticeKind.Error,
+                            "The mod loader failed to start. Open Settings, turn on Developer mode, then check the game log.");
                         return;
                     }
                 }
@@ -1353,6 +1363,8 @@ namespace Manager
             }
 
             _gameSetupTab.Log("SMM launch verification timed out after 60 seconds. Last status: " + lastStatus + ". Check SMM\\mod_manager.log.");
+            _gameSetupTab.ReportLaunchStatus(NoticeKind.Warning,
+                "The Manager could not confirm that mods loaded. Open Settings, turn on Developer mode, then check the game log.");
         }
 
         // ------------------------------------------------------------ crash reports
@@ -1891,8 +1903,8 @@ namespace Manager
             {
                 if (!_settings.IsGamePathValid)
                 {
-                    MessageBox.Show("Please select a valid Sheltered executable first.", "Launch Error", 
-                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    ManagerDialog.ShowNotice(this, "Launch Error",
+                        "Open Game setup and choose Auto-detect or Browse for game to find your Sheltered installation.");
                     return false;
                 }
 
@@ -1909,15 +1921,14 @@ namespace Manager
                         && TryDetectPeIs64Bit(winhttpPath, out proxyIs64Bit)
                         && gameIs64Bit != proxyIs64Bit)
                     {
-                        MessageBox.Show(
-                            "Doorstop proxy architecture mismatch.\n\nSheltered.exe is "
-                            + (gameIs64Bit ? "64-bit" : "32-bit")
-                            + ", but winhttp.dll is "
-                            + (proxyIs64Bit ? "64-bit" : "32-bit")
-                            + ".\n\nSMM cannot load until the matching Doorstop proxy is installed.",
-                            "Launch Blocked",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Error);
+                        string message = "The mod loader does not match this edition of Sheltered. "
+                            + "Reinstall the Mod Manager package for your game store.";
+                        if (_settings.DevMode)
+                        {
+                            message += "\n\nSheltered.exe is " + (gameIs64Bit ? "64-bit" : "32-bit")
+                                + " and the Doorstop proxy (winhttp.dll) is " + (proxyIs64Bit ? "64-bit" : "32-bit") + ".";
+                        }
+                        ManagerDialog.ShowNotice(this, "Launch Blocked", message);
                         return false;
                     }
                 }
@@ -1936,12 +1947,15 @@ namespace Manager
 
                 if (missing.Count == 0) return true;
 
-                string msg = "Some required files for mod injection are missing:\n\n  - "
-                             + string.Join("\n  - ", missing.ToArray())
-                             + "\n\nWithout these, mods will not load. Continue launching anyway?";
-
-                var choice = MessageBox.Show(msg, "Missing Files", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                return choice == DialogResult.Yes;
+                using (var dialog = new ManagerDialog("Missing Files", "Mod loader files are missing",
+                    "Reinstall the Mod Manager package for your game store to restore these files. You can continue, but your mods won’t load."))
+                {
+                    if (_settings.DevMode)
+                        dialog.AddLines(missing);
+                    dialog.AddButton("Continue launch", DialogResult.Yes, ActionButtonKind.Secondary);
+                    dialog.AddButton("Cancel", DialogResult.Cancel, ActionButtonKind.Quiet);
+                    return dialog.ShowDialog(this) == DialogResult.Yes;
+                }
             }
             catch { return true; }
         }
@@ -2163,7 +2177,7 @@ namespace Manager
         {
             if (!string.IsNullOrEmpty(errorMessage))
             {
-                _nexusUpdatesLabel.Text = "Nexus: couldn't check for updates";
+                _nexusUpdatesLabel.Text = "Couldn’t check Nexus for updates";
             }
             else if (!_settings.EnableNexusIntegration)
             {
@@ -2172,11 +2186,12 @@ namespace Manager
             else
             {
                 _nexusUpdatesLabel.Text = updateCount == 0
-                    ? "Nexus: all up to date"
-                    : "Nexus: " + updateCount + (updateCount == 1 ? " update" : " updates") + " available";
+                    ? "Nexus mods up to date"
+                    : updateCount + (updateCount == 1 ? " Nexus update" : " Nexus updates") + " available";
                 _headerToolTip.SetToolTip(_nexusUpdatesLabel, mappedMods + (mappedMods == 1 ? " mod is" : " mods are") + " linked to Nexus. Click to see updates.");
             }
 
+            ApplyHeaderStatusVisibility();
             _nexusTab.SetLastCheckedUtc(_modManagerTab.LastNexusRemoteSyncUtc);
             _nexusTab.UpdateInstalledMods(mods, mappedMods, updateCount, errorMessage);
             _nexusUploadTab.UpdateInstalledMods(mods);
@@ -2552,17 +2567,11 @@ namespace Manager
                 _statusLabel.ForeColor = ManagerTheme.Current.Success;
                 _modsCountLabel.Text = !count.HasValue ? "Mod order unavailable"
                     : count == 0 ? "No mods active" : (count == 1 ? "1 mod active" : count + " mods active");
-                // Loader versions are support detail: shown on hover, and only
-                // surfaced in the header when a loader file is missing.
+                // Player status reports a missing loader; version details are for support.
                 _loaderMissing = string.IsNullOrEmpty(_settings.InstalledModApiVersion) || string.IsNullOrEmpty(_settings.InstalledShelteredApiVersion);
                 _modApiVersionLabel.Text = "Mod loader not detected";
                 _modApiVersionLabel.Visible = _loaderMissing;
                 _modApiVersionLabel.ForeColor = ManagerTheme.Current.Warning;
-                string loaderDetail = "Mod loader: " + apiVersion;
-                _headerToolTip.SetToolTip(_statusLabel, loaderDetail);
-                _headerToolTip.SetToolTip(_modsCountLabel, loaderDetail);
-                _headerToolTip.SetToolTip(_modApiVersionLabel, loaderDetail);
-                _headerStatusPanel.AccessibleDescription = loaderDetail;
                 if (!_settings.EnableNexusIntegration)
                     _nexusUpdatesLabel.Text = "Nexus: off";
 
@@ -2578,10 +2587,27 @@ namespace Manager
                 _modsCountLabel.Text = "Choose the game in Game setup";
                 _loaderMissing = false;
                 _modApiVersionLabel.Visible = false;
-                _headerToolTip.SetToolTip(_statusLabel, "Mod loader: unknown until the game is set up");
-                _nexusUpdatesLabel.Text = _settings.EnableNexusIntegration ? "Nexus: not checked yet" : "Nexus: off";
+                _nexusUpdatesLabel.Text = "Nexus updates pending";
                 UpdateHeaderPlayButton(0);
             }
+            ApplyHeaderStatusVisibility();
+            UpdateLoaderDetails();
+        }
+
+        private void ApplyHeaderStatusVisibility()
+        {
+            _nexusUpdatesLabel.Visible = _settings != null && _settings.EnableNexusIntegration;
+        }
+
+        private void UpdateLoaderDetails()
+        {
+            string detail = _settings != null && _settings.DevMode && _settings.IsModsPathValid
+                ? "Mod loader: " + FormatInstalledApiVersions(_settings)
+                : null;
+            _headerToolTip.SetToolTip(_statusLabel, detail);
+            _headerToolTip.SetToolTip(_modsCountLabel, detail);
+            _headerToolTip.SetToolTip(_modApiVersionLabel, detail);
+            _headerStatusPanel.AccessibleDescription = detail;
         }
 
         private static string FormatInstalledApiVersions(AppSettings settings)
@@ -2609,12 +2635,14 @@ namespace Manager
             _headerStatusPanel.BackColor = palette.Chrome;
             if (_headerPlayHost != null)
                 _headerPlayHost.BackColor = palette.Chrome;
-            _titleLabel.ForeColor = palette.Text;
+            _titleLabel.ForeColor = palette.AccentText;
             _subtitleLabel.ForeColor = palette.TextMuted;
             _statusLabel.ForeColor = _statusReady ? palette.Success : palette.Danger;
             _modsCountLabel.ForeColor = palette.TextMuted;
             _modApiVersionLabel.ForeColor = palette.Warning;
-            _nexusUpdatesLabel.ForeColor = palette.AccentText;
+            _nexusUpdatesLabel.LinkColor = palette.AccentText;
+            _nexusUpdatesLabel.ActiveLinkColor = palette.Text;
+            _nexusUpdatesLabel.VisitedLinkColor = palette.AccentText;
 
             // The Publish page is removed from TabPages while hidden, so colour every page explicitly.
             foreach (TabPage page in new TabPage[] { _gameSetupPage, _modManagerPage, _contentWorkshopPage, _nexusPage, _nexusUploadPage, _settingsPage, _aboutPage })

@@ -21,10 +21,10 @@ namespace Manager.Views
         private ModListView _localList;
         private ListBox _ownedList;
         private Panel _stagePanel;
-        private Button _detailsStageButton;
-        private Button _filesStageButton;
-        private Button _verifyStageButton;
-        private Button _publishStageButton;
+        private ActionButton _detailsStageButton;
+        private ActionButton _filesStageButton;
+        private ActionButton _verifyStageButton;
+        private ActionButton _publishStageButton;
         private Panel _detailsPanel;
         private Panel _filesPanel;
         private Panel _verifyPanel;
@@ -120,13 +120,13 @@ namespace Manager.Views
             _isDark = isDark;
             if (_stagePanel == null)
                 return;
-            BackColor = isDark ? ManagerTheme.Current.Window : SystemColors.Control;
-            ForeColor = isDark ? Color.White : SystemColors.ControlText;
+            BackColor = ManagerTheme.Current.Window;
+            ForeColor = ManagerTheme.Current.Text;
             _stagePanel.BackColor = BackColor;
             _localList.ApplyTheme(isDark);
             ApplyComboBoxTheme(_authorFilter);
-            _ownedList.BackColor = isDark ? ManagerTheme.Current.Input : SystemColors.Window;
-            _ownedList.ForeColor = isDark ? Color.White : SystemColors.WindowText;
+            _ownedList.BackColor = ManagerTheme.Current.Input;
+            _ownedList.ForeColor = ManagerTheme.Current.Text;
             ApplyPanelTheme(_detailsPanel);
             ApplyPanelTheme(_filesPanel);
             ApplyPanelTheme(_verifyPanel);
@@ -150,10 +150,10 @@ namespace Manager.Views
             _localList = new ModListView();
             _ownedList = new ListBox();
             _stagePanel = new Panel();
-            _detailsStageButton = new Button();
-            _filesStageButton = new Button();
-            _verifyStageButton = new Button();
-            _publishStageButton = new Button();
+            _detailsStageButton = new ActionButton();
+            _filesStageButton = new ActionButton();
+            _verifyStageButton = new ActionButton();
+            _publishStageButton = new ActionButton();
             _detailsPanel = new Panel();
             _filesPanel = new Panel();
             _verifyPanel = new Panel();
@@ -217,18 +217,21 @@ namespace Manager.Views
             rightPanel.Padding = new Padding(12);
 
             _stagePanel.Dock = DockStyle.Top;
-            _stagePanel.Height = 44;
+            _stagePanel.AutoSize = true;
+            _stagePanel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             var stageLayout = new TableLayoutPanel();
-            stageLayout.Dock = DockStyle.Fill;
+            stageLayout.Dock = DockStyle.Top;
+            stageLayout.AutoSize = true;
+            stageLayout.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             stageLayout.ColumnCount = 4;
             stageLayout.RowCount = 1;
             stageLayout.Padding = new Padding(0, 2, 0, 4);
             for (int i = 0; i < 4; i++)
                 stageLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
-            ConfigureStageButton(_detailsStageButton, "1 Details", 0);
-            ConfigureStageButton(_filesStageButton, "2 Files", 112);
-            ConfigureStageButton(_verifyStageButton, "3 Verify", 224);
-            ConfigureStageButton(_publishStageButton, "4 Publish", 336);
+            ConfigureStageButton(_detailsStageButton, "Details");
+            ConfigureStageButton(_filesStageButton, "Files");
+            ConfigureStageButton(_verifyStageButton, "Verify");
+            ConfigureStageButton(_publishStageButton, "Publish");
             stageLayout.Controls.Add(_detailsStageButton, 0, 0);
             stageLayout.Controls.Add(_filesStageButton, 1, 0);
             stageLayout.Controls.Add(_verifyStageButton, 2, 0);
@@ -570,8 +573,8 @@ namespace Manager.Views
                 "Package: " + (_currentDraft.PackagePath ?? string.Empty) + "\n\n" +
                 "This experimental action may create or update a public Nexus file.";
 
-            return MessageBox.Show(this, message, "Confirm Experimental Nexus Publish",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+            return ManagerDialog.Confirm(this, "Publish to Nexus?", message,
+                "Publish publicly", ActionButtonKind.Danger);
         }
 
         private void RunVerification()
@@ -796,18 +799,18 @@ namespace Manager.Views
             return bytes + " bytes";
         }
 
-        private static void ConfigureStageButton(Button button, string text, int x)
+        private static void ConfigureStageButton(ActionButton button, string text)
         {
             button.Text = text;
             button.Dock = DockStyle.Fill;
             button.Margin = new Padding(4, 2, 4, 2);
-            button.FlatStyle = FlatStyle.Flat;
+            button.AutoSize = true;
+            button.IsToggle = true;
         }
 
-        private void ApplyStageButton(Button button, bool selected)
+        private static void ApplyStageButton(ActionButton button, bool selected)
         {
-            button.BackColor = selected ? ManagerTheme.Current.Accent : (_isDark ? ManagerTheme.Current.SurfaceAlt : SystemColors.Control);
-            button.ForeColor = selected ? Color.White : (_isDark ? Color.White : SystemColors.ControlText);
+            button.Toggled = selected;
         }
 
         private void ApplyPanelTheme(Control parent)
@@ -818,13 +821,13 @@ namespace Manager.Views
             {
                 if (control is TextBox)
                 {
-                    control.BackColor = _isDark ? ManagerTheme.Current.Input : SystemColors.Window;
-                    control.ForeColor = _isDark ? Color.White : SystemColors.WindowText;
+                    control.BackColor = ManagerTheme.Current.Input;
+                    control.ForeColor = ManagerTheme.Current.Text;
                 }
                 else if (control is Button)
                 {
-                    control.BackColor = _isDark ? ManagerTheme.Current.SurfaceAlt : SystemColors.Control;
-                    control.ForeColor = _isDark ? Color.White : SystemColors.ControlText;
+                    control.BackColor = ManagerTheme.Current.SurfaceAlt;
+                    control.ForeColor = ManagerTheme.Current.Text;
                 }
                 else if (control is ComboBox)
                 {
@@ -857,8 +860,8 @@ namespace Manager.Views
             if (comboBox == null)
                 return;
 
-            comboBox.BackColor = _isDark ? ManagerTheme.Current.Input : SystemColors.Window;
-            comboBox.ForeColor = _isDark ? Color.White : SystemColors.WindowText;
+            comboBox.BackColor = ManagerTheme.Current.Input;
+            comboBox.ForeColor = ManagerTheme.Current.Text;
             comboBox.Invalidate();
         }
 
@@ -875,10 +878,10 @@ namespace Manager.Views
             bool highlightItem = selected && comboBox.DroppedDown && !editArea;
             Color backColor = highlightItem
                 ? ManagerTheme.Current.Accent
-                : (_isDark ? ManagerTheme.Current.Input : SystemColors.Window);
+                : (ManagerTheme.Current.Input);
             Color foreColor = highlightItem
                 ? Color.White
-                : (_isDark ? Color.White : SystemColors.WindowText);
+                : (ManagerTheme.Current.Text);
 
             using (var brush = new SolidBrush(backColor))
                 e.Graphics.FillRectangle(brush, e.Bounds);

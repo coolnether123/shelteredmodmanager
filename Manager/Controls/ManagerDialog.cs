@@ -25,6 +25,8 @@ namespace Manager.Controls
             MaximizeBox = false;
             ShowInTaskbar = false;
             ShowIcon = false;
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.Dpi;
             AutoSize = true;
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
             Font = ManagerTheme.UiFont(9f);
@@ -64,7 +66,7 @@ namespace Manager.Controls
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Dock = DockStyle.Fill,
-                WrapContents = false,
+                WrapContents = true,
                 Margin = new Padding(0, 6, 0, 0),
                 Padding = new Padding(0)
             };
@@ -80,7 +82,7 @@ namespace Manager.Controls
             int visualLines = 0;
             if (lines != null)
                 foreach (string line in lines)
-                    visualLines += 1 + (line ?? string.Empty).Split('\n').Length - 1;
+                    visualLines += (line ?? string.Empty).Split('\n').Length;
             TextBox box = UiFactory.MultilineField(Math.Max(2, Math.Min(10, visualLines)));
             box.ReadOnly = true;
             box.WordWrap = true;
@@ -132,9 +134,11 @@ namespace Manager.Controls
         {
             ActionButton button = UiFactory.Button(text, kind, null);
             button.DialogResult = result;
-            button.Margin = new Padding(8, 0, 0, 0);
+            button.Margin = new Padding(8, 0, 0, 6);
             button.MinimumSize = new Size(88, 32);
             _buttons.Controls.Add(button);
+            for (int i = 0; i < _buttons.Controls.Count; i++)
+                _buttons.Controls[i].TabIndex = _buttons.Controls.Count - i - 1;
             if (kind == ActionButtonKind.Primary && !_hasPrimary)
             {
                 _hasPrimary = true;
@@ -151,9 +155,29 @@ namespace Manager.Controls
             ManagerTheme.Apply(this);
             BackColor = ManagerTheme.Current.Window;
             base.OnLoad(e);
-            // The first primary button (added first, shown rightmost) starts focused.
             if (AcceptButton is Control)
                 ActiveControl = (Control)AcceptButton;
+            else if (CancelButton is Control)
+                ActiveControl = (Control)CancelButton;
+        }
+
+        internal static bool Confirm(IWin32Window owner, string title, string message, string action, ActionButtonKind kind)
+        {
+            using (ManagerDialog dialog = new ManagerDialog(title, title, message))
+            {
+                dialog.AddButton(action, DialogResult.Yes, kind);
+                dialog.AddButton("Cancel", DialogResult.Cancel, ActionButtonKind.Quiet);
+                return dialog.ShowDialog(owner) == DialogResult.Yes;
+            }
+        }
+
+        internal static void ShowNotice(IWin32Window owner, string title, string message)
+        {
+            using (ManagerDialog dialog = new ManagerDialog(title, title, message))
+            {
+                dialog.AddButton("Close", DialogResult.OK, ActionButtonKind.Primary);
+                dialog.ShowDialog(owner);
+            }
         }
 
         private void AddRow(Control control)

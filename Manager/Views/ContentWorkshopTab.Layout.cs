@@ -303,9 +303,9 @@ namespace Manager.Views
                 _toolTip.SetToolTip(open, "Open " + folder);
                 AddStackRow(_recentPacks, open);
             }
+            if (packs.Count == 0)
+                AddStackRow(_recentPacks, UiFactory.Text("New packs will appear here.", ThemeRole.Muted, 9f, false));
             _recentPacks.ResumeLayout(true);
-            _recentTitle.Visible = packs.Count > 0;
-            _recentPacks.Visible = packs.Count > 0;
         }
 
         private bool _layingOutStart;
@@ -318,7 +318,7 @@ namespace Manager.Views
             try
             {
                 int available = _startView.ClientSize.Width - 48;
-                int width = Math.Max(320, Math.Min(680, available));
+                int width = Math.Max(320, Math.Min(available, Math.Max(680, Font.Height * 45)));
                 Control crate = _startColumn.GetControlFromPosition(0, 0);
                 int crateWidth = crate == null ? 0 : crate.Width + crate.Margin.Horizontal;
                 int textWidth = Math.Max(200, width - crateWidth);

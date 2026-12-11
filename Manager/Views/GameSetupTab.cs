@@ -53,10 +53,17 @@ namespace Manager.Views
         private const int AUTO_LOAD_NEW_SAVE = -1;
         private const int MinimumPageHeight = 470;
         private const string InstallHelp =
-            "Choose Sheltered.exe (Steam or GOG) or ShelteredWindows64_EOS.exe (Epic). You can also drop the file or its folder on the path box.";
+            "Try Auto-detect first, or browse to the Sheltered application in your game folder.";
         private TableLayoutPanel _root;
         private CardPanel _installCard;
         private CardPanel _playCard;
+        private NoticeBanner _launchNotice;
+        private CardPanel _activityCard;
+        private Control _gamePathField;
+        private Control _modsPathField;
+        private Label _modsPathCaption;
+        private bool _developerMode;
+        private string _loaderDetail;
 
         private ToolTip _toolTip;
 
@@ -86,11 +93,24 @@ namespace Manager.Views
             WireEvents();
         }
 
-        /// <summary>Developer mode adds the shortcut to the game's own SMM log.</summary>
         public bool DeveloperMode
         {
-            get { return _loadGameLogButton.Visible; }
-            set { _loadGameLogButton.Visible = value; }
+            get { return _developerMode; }
+            set
+            {
+                if (_developerMode == value)
+                    return;
+                _developerMode = value;
+                _root.SuspendLayout();
+                _gamePathField.Visible = value;
+                _modsPathField.Visible = value;
+                _modsPathCaption.Visible = value;
+                _activityCard.Visible = value;
+                if (value)
+                    ShowDeveloperPaths();
+                _toolTip.SetToolTip(_modsCountLabel, value ? _loaderDetail : null);
+                _root.ResumeLayout(true);
+            }
         }
 
         public void Initialize(AppSettings settings)
@@ -143,17 +163,20 @@ namespace Manager.Views
                 string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
                 if (files.Length > 0) _gamePathTextBox.Text = files[0];
             };
-            _browseButton = UiFactory.Button("Browse...", ActionButtonKind.Secondary, null);
+            _browseButton = UiFactory.Button("Browse for game…", ActionButtonKind.Secondary, null);
             _detectButton = UiFactory.Button("Auto-detect", ActionButtonKind.Quiet, null);
             _browseButton.Margin = new Padding(0, 0, 6, 0);
             _detectButton.Margin = new Padding(0);
             _toolTip.SetToolTip(_detectButton, "Search the usual Steam, GOG, and Epic install folders");
-            install.AddBody(Row(null, UiFactory.Framed(_gamePathTextBox), _browseButton, _detectButton));
+            _gamePathField = UiFactory.Framed(_gamePathTextBox);
+            _gamePathField.Visible = false;
+            install.AddBody(_gamePathField);
 
             _statusLabel = UiFactory.Text("Game not found.", ThemeRole.Danger, 9f, true);
             _statusLabel.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             _statusLabel.Margin = new Padding(0, 4, 0, 10);
             install.AddBody(_statusLabel);
+            install.AddBody(UiFactory.ButtonRow(_browseButton, _detectButton));
 
             Label modsCaption = UiFactory.Text("Mods folder", ThemeRole.Default, 9f, true);
             modsCaption.Anchor = AnchorStyles.Left;
@@ -166,19 +189,27 @@ namespace Manager.Views
             _openGameFolderButton = UiFactory.Button("Open game folder", ActionButtonKind.Quiet, null);
             _openModsFolderButton.Margin = new Padding(0, 0, 6, 0);
             _openGameFolderButton.Margin = new Padding(0);
-            install.AddBody(Row(modsCaption, UiFactory.Framed(_modsPathTextBox), _openModsFolderButton, _openGameFolderButton));
+            _modsPathCaption = modsCaption;
+            _modsPathCaption.Visible = false;
+            _modsPathField = UiFactory.Framed(_modsPathTextBox);
+            _modsPathField.Visible = false;
+            install.AddBody(modsCaption);
+            install.AddBody(_modsPathField);
+            FlowLayoutPanel folders = UiFactory.ButtonRow(_openModsFolderButton, _openGameFolderButton);
+            folders.Margin = new Padding(0, 8, 0, 0);
+            install.AddBody(folders);
 
             // Play card: launch actions and auto-load choice.
             CardPanel play = new CardPanel("Play", null);
             play.SuspendLayout();
             play.Dock = DockStyle.Fill;
             play.Margin = new Padding(0, 0, 0, 12);
-            _launchButton = UiFactory.Button("Launch Sheltered (modded)", ActionButtonKind.Primary, null);
+            _launchButton = UiFactory.Button("Play with mods", ActionButtonKind.Primary, null);
             _launchButton.Font = ManagerTheme.Semibold(10.5f);
             _launchButton.MinimumSize = new Size(0, 40);
             _launchButton.Padding = new Padding(20, 0, 20, 0);
             _launchButton.Enabled = false;
-            _launchVanillaButton = UiFactory.Button("Launch vanilla (no mods)", ActionButtonKind.Secondary, null);
+            _launchVanillaButton = UiFactory.Button("Play without mods", ActionButtonKind.Secondary, null);
             _launchVanillaButton.MinimumSize = new Size(0, 40);
             _launchVanillaButton.Padding = new Padding(16, 0, 16, 0);
             _launchVanillaButton.Enabled = false;
@@ -320,6 +351,8 @@ namespace Manager.Views
             install.TabIndex = 0;
             play.TabIndex = 1;
             _installCard = install;
+            _activityCard = log;
+            _activityCard.Visible = false;
             _playCard = play;
 
             // Below MinimumPageHeight the page scrolls instead of squeezing the activity log away.
@@ -491,6 +524,21 @@ namespace Manager.Views
 
             if (atBottom)
                 _logTextBox.ScrollToCaret();
+        }
+
+        internal void ReportLaunchStatus(NoticeKind kind, string message)
+        {
+            if (IsDisposed || Disposing)
+                return;
+            if (InvokeRequired)
+            {
+                BeginInvoke(new MethodInvoker(delegate { ReportLaunchStatus(kind, message); }));
+                return;
+            }
+
+            if (_launchNotice == null)
+                _launchNotice = _playCard.AddBody(new NoticeBanner { Margin = new Padding(0, 8, 0, 0) });
+            _launchNotice.Show(kind, message);
         }
 
         private void BrowseButton_Click(object sender, EventArgs e)
@@ -679,13 +727,8 @@ namespace Manager.Views
             {
                 _gamePathTextBox.Text = _settings.GamePath ?? string.Empty;
                 _modsPathTextBox.Text = _settings.ModsPath ?? string.Empty;
-                // Show the end of long paths (the executable name) instead of a selected block.
-                _gamePathTextBox.Select(_gamePathTextBox.TextLength, 0);
-                _gamePathTextBox.ScrollToCaret();
-                _modsPathTextBox.Select(_modsPathTextBox.TextLength, 0);
-                _modsPathTextBox.ScrollToCaret();
-                _toolTip.SetToolTip(_gamePathTextBox, _gamePathTextBox.Text);
-                _toolTip.SetToolTip(_modsPathTextBox, _modsPathTextBox.Text);
+                if (_developerMode)
+                    ShowDeveloperPaths();
             }
             finally
             {
@@ -703,6 +746,16 @@ namespace Manager.Views
             }
 
             RefreshSavesList();
+        }
+
+        private void ShowDeveloperPaths()
+        {
+            _gamePathTextBox.Select(0, 0);
+            _gamePathTextBox.ScrollToCaret();
+            _modsPathTextBox.Select(0, 0);
+            _modsPathTextBox.ScrollToCaret();
+            _toolTip.SetToolTip(_gamePathTextBox, _gamePathTextBox.Text);
+            _toolTip.SetToolTip(_modsPathTextBox, _modsPathTextBox.Text);
         }
 
         /// <summary>
@@ -735,7 +788,7 @@ namespace Manager.Views
         {
             if (isValid)
             {
-                _statusLabel.Text = "Game found. Mods load from the folder below.";
+                _statusLabel.Text = "Sheltered installation found.";
                 ManagerTheme.SetRole(_statusLabel, ThemeRole.Success);
                 _launchButton.Enabled = !_launchPreparationPending;
                 _launchVanillaButton.Enabled = !_launchPreparationPending;
@@ -747,12 +800,12 @@ namespace Manager.Views
             }
             else
             {
-                _statusLabel.Text = "Game not found. Choose Browse and select Sheltered.exe or ShelteredWindows64_EOS.exe.";
+                _statusLabel.Text = "Game not found. Choose Auto-detect or Browse for game.";
                 ManagerTheme.SetRole(_statusLabel, ThemeRole.Danger);
                 _launchButton.Enabled = false;
                 _launchVanillaButton.Enabled = false;
-                _openGameFolderButton.Text = "Set game path (.exe)";
-                _modsCountLabel.Text = "Set the game path to launch";
+                _openGameFolderButton.Text = "Locate Sheltered…";
+                _modsCountLabel.Text = "Find your Sheltered installation to play.";
             }
 
             // Loader versions only matter when something is missing; otherwise they sit in a tooltip.
@@ -760,7 +813,8 @@ namespace Manager.Views
             _modApiVersionLabel.Text = loaderMissing ? "Mod loader not detected in the game folder." : string.Empty;
             _modApiVersionLabel.Visible = loaderMissing;
             ManagerTheme.SetRole(_modApiVersionLabel, ThemeRole.Warning);
-            _toolTip.SetToolTip(_modsCountLabel, "Mod loader: " + (modApiVersion ?? "unknown"));
+            _loaderDetail = isValid ? "Mod loader: " + (modApiVersion ?? "unknown") : null;
+            _toolTip.SetToolTip(_modsCountLabel, _developerMode ? _loaderDetail : null);
 
             // Once the game is found, Play leads and the setup instructions step aside.
             int playRow = isValid ? 0 : 1;
@@ -801,6 +855,8 @@ namespace Manager.Views
             _logFrame.BackColor = palette.Border;
             _logTextBox.BackColor = palette.Input;
             _logTextBox.ForeColor = palette.Text;
+            if (_launchNotice != null)
+                _launchNotice.ApplyTheme();
             ManagerTheme.SetRole(_statusLabel, ManagerTheme.GetRole(_statusLabel));
         }
     }

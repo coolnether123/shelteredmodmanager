@@ -8,10 +8,9 @@ namespace Manager.Views
     {
         private static class SettingsTabLayout
         {
-            public const int MinContentWidth = 740;
+            public const int MinContentWidth = 640;
             public const int Margin = 20;
             public const int SectionGap = 24;
-            public const int BottomScrollSlack = 180;
         }
 
         protected override void OnResize(EventArgs e)
@@ -22,7 +21,7 @@ namespace Manager.Views
 
         private void UpdateDynamicLayout()
         {
-            if (_contentPanel == null)
+            if (_contentPanel == null || _initializingView)
                 return;
 
             Point scrollPosition = _scrollPanel != null ? _scrollPanel.AutoScrollPosition : Point.Empty;
@@ -46,9 +45,7 @@ namespace Manager.Views
                 y = LayoutDeveloperSection(x, y);
                 y = LayoutActionButtons(x, y, contentWidth);
 
-                int contentHeight = Math.Max(y, GetBottomMostControlEdge()) +
-                    SettingsTabLayout.Margin +
-                    SettingsTabLayout.BottomScrollSlack;
+                int contentHeight = y + SettingsTabLayout.Margin;
                 _contentPanel.Size = new Size(contentWidth, contentHeight);
 
                 if (_scrollPanel != null)
@@ -78,41 +75,29 @@ namespace Manager.Views
         // 1. Appearance - manager look only.
         private int LayoutAppearanceSection(int x, int y)
         {
-            _themeLabel.Location = new Point(x, y);
-            y += 30;
-
-            _darkModeCheckBox.Location = new Point(x + 10, y);
-            y += 42;
-
-            return y;
+            y = Place(_themeLabel, x, y, 12);
+            return Place(_darkModeCheckBox, x + 10, y, SettingsTabLayout.SectionGap);
         }
 
         // 2. Saves - slot organization then backup retention.
         private int LayoutSavesSection(int x, int y)
         {
-            _savesLabel.Location = new Point(x, y);
-            y += 30;
+            y = Place(_savesLabel, x, y, 12);
+            x += 10;
+            y = Place(_autoCondenseLabel, x, y, 6);
+            y = Place(_autoCondenseCombo, x, y, 14);
+            y = Place(_saveBackupRetentionLabel, x, y, 6);
+            _saveBackupRetentionCombo.Width = _autoCondenseCombo.Width;
+            Place(_saveBackupRetentionCombo, x, y, 0);
+            Place(_saveBackupRetentionCountLabel, _saveBackupRetentionCombo.Right + 18,
+                y + Math.Max(0, (_saveBackupRetentionCombo.Height - _saveBackupRetentionCountLabel.Height) / 2), 0);
+            Place(_saveBackupRetentionCountNumeric, _saveBackupRetentionCountLabel.Left + _saveBackupRetentionCountLabel.PreferredWidth + 8, y, 0);
 
-            _autoCondenseLabel.Location = new Point(x + 10, y);
-            y += 24;
-
-            _autoCondenseCombo.Location = new Point(x + 10, y);
-            _autoCondenseCombo.Width = 240;
-            y += 44;
-
-            _saveBackupRetentionLabel.Location = new Point(x + 10, y);
-            y += 24;
-
-            _saveBackupRetentionCombo.Location = new Point(x + 10, y);
-            _saveBackupRetentionCombo.Width = 240;
-
-            _saveBackupRetentionCountLabel.Location = new Point(x + 270, y + 4);
-            _saveBackupRetentionCountNumeric.Location = new Point(x + 405, y);
-
-            _restoreFirstRunButton.Location = new Point(x + 10, y + 42);
-            y = _restoreFirstRunButton.Bottom + 10;
-            _tidyOldInstallButton.Location = new Point(x + 10, y);
-            return _hasImportedFolders ? _tidyOldInstallButton.Bottom + 14 : y + 4;
+            y = Math.Max(_saveBackupRetentionCombo.Bottom, _saveBackupRetentionCountNumeric.Bottom) + 12;
+            y = Place(_restoreFirstRunButton, x, y, 8);
+            if (_hasImportedFolders)
+                y = Place(_tidyOldInstallButton, x, y, 8);
+            return y + 12;
         }
 
         private int LayoutNexusSection(int x, int y, int contentWidth)
@@ -120,48 +105,33 @@ namespace Manager.Views
             int usableWidth = GetUsableWidth(contentWidth);
             int summaryWidth = Math.Max(320, usableWidth - 10);
 
-            _nexusLabel.Location = new Point(x, y);
-            y += 30;
-
-            _enableNexusCheckBox.Location = new Point(x + 10, y);
-            y += 32;
+            int inset = x + 10;
+            y = Place(_nexusLabel, x, y, 12);
+            y = Place(_enableNexusCheckBox, inset, y, 10);
 
             if (!_nexusOAuthRegistrationAvailable)
             {
-                _nexusApiKeyPageLink.Location = new Point(x + 10, y);
-                _nexusApiKeyTextBox.Location = new Point(x + 10, y + 24);
-                y += 54;
+                y = Place(_nexusApiKeyPageLink, inset, y, 6);
+                y = Place(_nexusApiKeyTextBox, inset, y, 8);
             }
 
-            _nexusOAuthSignInButton.Location = new Point(x + 10, y);
-            _nexusOAuthSignOutButton.Location = new Point(x + 170, y);
-            y += 34;
+            PlaceButton(_nexusOAuthSignInButton, inset, y);
+            PlaceButton(_nexusOAuthSignOutButton, _nexusOAuthSignInButton.Right + 10, y);
+            y = Math.Max(_nexusOAuthSignInButton.Bottom, _nexusOAuthSignOutButton.Bottom) + 8;
 
             if (_nexusOAuthRegistrationAvailable)
-            {
-                _nexusOAuthStatusLabel.Location = new Point(x + 10, y);
-                _nexusOAuthStatusLabel.Width = summaryWidth;
-                y += 42;
-            }
+                y = PlaceSummary(_nexusOAuthStatusLabel, inset, y, summaryWidth);
 
-            _nexusAccountSummaryLabel.Location = new Point(x + 10, y);
-            _nexusAccountSummaryLabel.Width = summaryWidth;
-            y += 24;
-
-            _nexusDownloadSummaryLabel.Location = new Point(x + 10, y);
-            _nexusDownloadSummaryLabel.Width = summaryWidth;
-            y += 44;
-
-            _includeNexusPrereleaseCheckBox.Location = new Point(x + 10, y);
-            y += 30;
+            y = PlaceSummary(_nexusAccountSummaryLabel, inset, y, summaryWidth);
+            y = PlaceSummary(_nexusDownloadSummaryLabel, inset, y, summaryWidth);
+            y = Place(_includeNexusPrereleaseCheckBox, inset, y, 12);
 
             // Game domain and manager mod ID are for developers only.
             bool developer = _devModeCheckBox.Checked;
             _nexusAdvancedToggleLink.Visible = developer;
             if (developer)
             {
-                _nexusAdvancedToggleLink.Location = new Point(x + 10, y);
-                y += 24;
+                y = Place(_nexusAdvancedToggleLink, inset, y, 8);
             }
 
             _nexusAdvancedPanel.Location = new Point(x + 10, y);
@@ -191,9 +161,10 @@ namespace Manager.Views
 
             int panelWidth = GetUsableWidth(contentWidth);
 
-            _runtimeFeaturesLabel.Location = new Point(x, y);
-            _runtimeFeaturesRefreshButton.Location = new Point(x + panelWidth - _runtimeFeaturesRefreshButton.Width, y - 2);
-            y += 32;
+            Place(_runtimeFeaturesLabel, x, y, 0);
+            _runtimeFeaturesRefreshButton.Size = _runtimeFeaturesRefreshButton.GetPreferredSize(Size.Empty);
+            Place(_runtimeFeaturesRefreshButton, x + panelWidth - _runtimeFeaturesRefreshButton.Width, y, 0);
+            y = Math.Max(_runtimeFeaturesLabel.Bottom, _runtimeFeaturesRefreshButton.Bottom) + 6;
 
             _runtimeFeaturesPanel.Location = new Point(x, y);
             _runtimeFeaturesPanel.Width = panelWidth;
@@ -206,8 +177,7 @@ namespace Manager.Views
 
         private int LayoutDeveloperSection(int x, int y)
         {
-            _devModeCheckBox.Location = new Point(x, y);
-            y += 36;
+            y = Place(_devModeCheckBox, x, y, 12);
 
             _devSettingsGroup.Location = new Point(x, y);
             // Test the setting, not Visible: Visible reads false while the tab is hidden.
@@ -220,9 +190,12 @@ namespace Manager.Views
 
         private int LayoutActionButtons(int x, int y, int contentWidth)
         {
-            _resetButton.Location = new Point(x, y);
-            _resetWindowButton.Location = new Point(_resetButton.Right + 10, y);
-
+            PlaceButton(_resetButton, x, y);
+            _resetWindowButton.Size = _resetWindowButton.GetPreferredSize(Size.Empty);
+            if (_resetButton.Right + 10 + _resetWindowButton.Width > contentWidth - x)
+                Place(_resetWindowButton, x, _resetButton.Bottom + 8, 0);
+            else
+                Place(_resetWindowButton, _resetButton.Right + 10, y, 0);
             return Math.Max(_resetButton.Bottom, _resetWindowButton.Bottom);
         }
 
@@ -231,17 +204,24 @@ namespace Manager.Views
             return Math.Max(300, contentWidth - (SettingsTabLayout.Margin * 2));
         }
 
-        private int GetBottomMostControlEdge()
+        private static int Place(Control control, int x, int y, int gap)
         {
-            int bottom = 0;
-            for (int i = 0; i < _contentPanel.Controls.Count; i++)
-            {
-                Control control = _contentPanel.Controls[i];
-                if (control != null && control.Visible)
-                    bottom = Math.Max(bottom, control.Bottom);
-            }
+            control.Location = new Point(x, y);
+            return control.Bottom + gap;
+        }
 
-            return bottom;
+        private static void PlaceButton(Button button, int x, int y)
+        {
+            button.Size = button.GetPreferredSize(Size.Empty);
+            Place(button, x, y, 0);
+        }
+
+        private static int PlaceSummary(Label label, int x, int y, int width)
+        {
+            int height = TextRenderer.MeasureText(label.Text, label.Font, new Size(width, int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+            label.Size = new Size(width, Math.Max(label.Font.Height, height));
+            return Place(label, x, y, 6);
         }
 
         private void UpdateRuntimeFeatureControlWidths(int panelWidth)

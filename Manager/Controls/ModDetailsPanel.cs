@@ -129,6 +129,15 @@ namespace Manager.Controls
             _placeholderLabel.Margin = new Padding(12, 0, 12, 0);
             _placeholderPanel.Controls.Add(_placeholderTitle, 0, 1);
             _placeholderPanel.Controls.Add(_placeholderLabel, 0, 2);
+            Controls.Add(_placeholderPanel);
+
+            ResumeLayout();
+            Resize += ModDetailsPanel_Resize;
+        }
+
+        private void InitializeDetails()
+        {
+            SuspendLayout();
 
             // Preview image
             _previewImage = new PictureBox();
@@ -278,8 +287,7 @@ namespace Manager.Controls
             _openFolderButton.Cursor = Cursors.Hand;
             _openFolderButton.Click += OpenFolderButton_Click;
 
-            // Add all controls
-            this.Controls.Add(_placeholderPanel);
+            // Add the details after the first selection.
             this.Controls.Add(_previewImage);
             this.Controls.Add(_nameLabel);
             this.Controls.Add(_versionLabel);
@@ -301,8 +309,8 @@ namespace Manager.Controls
             this.Controls.Add(_descriptionBox);
             this.Controls.Add(_openFolderButton);
 
-            this.ResumeLayout();
-            this.Resize += ModDetailsPanel_Resize;
+            ResumeLayout();
+            ApplyDetailTheme(ManagerTheme.Current);
         }
 
         private void WebsiteLink_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
@@ -368,6 +376,9 @@ namespace Manager.Controls
                 ShowPlaceholder();
                 return;
             }
+
+            if (_nameLabel == null)
+                InitializeDetails();
 
             _currentMod = mod;
             AutoScrollPosition = Point.Empty;
@@ -774,9 +785,11 @@ namespace Manager.Controls
 
             // Positions include the scroll offset so a short panel scrolls instead of overlapping.
             int scrollY = AutoScrollPosition.Y;
-            int left = 12;
-            int top = 10 + scrollY;
-            int contentWidth = Math.Max(120, this.ClientSize.Width - 24);
+            int left = Padding.Left;
+            int top = Padding.Top + scrollY;
+            int contentWidth = Math.Max(120, ClientSize.Width - Padding.Horizontal);
+            int valueOffset = Math.Max(InfoLabelColumnWidth,
+                Math.Max(_dependsOnLabel.PreferredWidth, _modApiLabel.PreferredWidth) + 10);
 
             bool showPreview = _previewImage.Visible && contentWidth >= 430;
             int previewWidth = 140;
@@ -794,11 +807,13 @@ namespace Manager.Controls
 
             _nameLabel.Location = new Point(left, top);
             _nameLabel.Width = textWidth;
+            _nameLabel.Height = Math.Max(30, _nameLabel.Font.Height + 4);
 
-            _versionLabel.Location = new Point(left, top + 34);
-            _authorsLabel.Location = new Point(left, top + 56);
+            _versionLabel.Location = new Point(left, _nameLabel.Bottom + 4);
+            _authorsLabel.Location = new Point(left, _versionLabel.Bottom + 4);
             _authorsLabel.Width = textWidth;
-            _idLabel.Location = new Point(left, top + 76);
+            _authorsLabel.Height = Math.Max(18, _authorsLabel.Font.Height + 2);
+            _idLabel.Location = new Point(left, _authorsLabel.Bottom + 4);
 
             int separatorY = (_idLabel.Visible ? _idLabel.Bottom : _authorsLabel.Bottom) + 10;
             if (showPreview)
@@ -809,8 +824,8 @@ namespace Manager.Controls
 
             int infoY = separatorY + 10;
             _dependsOnLabel.Location = new Point(left, infoY);
-            _dependsOnValue.Location = new Point(left + InfoLabelColumnWidth, infoY);
-            _dependsOnValue.Width = Math.Max(70, contentWidth - InfoLabelColumnWidth);
+            _dependsOnValue.Location = new Point(left + valueOffset, infoY);
+            _dependsOnValue.Width = Math.Max(70, contentWidth - valueOffset);
             var measuredDepends = TextRenderer.MeasureText(
                 _dependsOnValue.Text ?? string.Empty,
                 _dependsOnValue.Font,
@@ -818,10 +833,10 @@ namespace Manager.Controls
                 TextFormatFlags.WordBreak);
             _dependsOnValue.Height = Math.Max(20, Math.Min(44, measuredDepends.Height + 2));
 
-            int modApiY = _dependsOnValue.Bottom + 8;
+            int modApiY = Math.Max(_dependsOnLabel.Bottom, _dependsOnValue.Bottom) + 8;
             _modApiLabel.Location = new Point(left, modApiY);
-            _modApiValue.Location = new Point(left + InfoLabelColumnWidth, modApiY);
-            _modApiValue.Width = Math.Max(80, contentWidth - InfoLabelColumnWidth);
+            _modApiValue.Location = new Point(left + valueOffset, modApiY);
+            _modApiValue.Width = Math.Max(80, contentWidth - valueOffset);
             var measuredModApi = TextRenderer.MeasureText(
                 _modApiValue.Text ?? string.Empty,
                 _modApiValue.Font,
@@ -829,41 +844,43 @@ namespace Manager.Controls
                 TextFormatFlags.WordBreak);
             _modApiValue.Height = Math.Max(22, Math.Min(64, measuredModApi.Height + 2));
 
-            int tagsY = Math.Max(infoY + 56, _modApiValue.Bottom + 8);
+            int tagsY = Math.Max(_modApiLabel.Bottom, _modApiValue.Bottom) + 8;
             if (_tagsLabel.Visible && _tagsValue.Visible)
             {
                 _tagsLabel.Location = new Point(left, tagsY);
-                _tagsValue.Location = new Point(left + InfoLabelColumnWidth, tagsY);
-                _tagsValue.Width = Math.Max(70, contentWidth - InfoLabelColumnWidth);
+                _tagsValue.Location = new Point(left + valueOffset, tagsY);
+                _tagsValue.Width = Math.Max(70, contentWidth - valueOffset);
+                _tagsValue.Height = Math.Max(20, _tagsValue.Font.Height + 2);
             }
 
-            int linksY = (_tagsLabel.Visible && _tagsValue.Visible) ? (_tagsValue.Bottom + 4) : (_modApiValue.Bottom + 8);
+            int linksY = _tagsLabel.Visible ? Math.Max(_tagsLabel.Bottom, _tagsValue.Bottom) + 8 : tagsY;
             if (_websiteLink.Visible)
                 _websiteLink.Location = new Point(left, linksY);
 
-            int nexusStatusY = _websiteLink.Visible ? (linksY + 24) : linksY;
+            int nexusStatusY = _websiteLink.Visible ? _websiteLink.Bottom + 6 : linksY;
             _nexusStatusLabel.Location = new Point(left, nexusStatusY);
 
-            int nexusLinkY = nexusStatusY + 24;
+            int nexusLinkY = _nexusStatusLabel.Bottom + 6;
             if (_nexusLink.Visible)
                 _nexusLink.Location = new Point(left, nexusLinkY);
 
-            int nextY = _nexusLink.Visible ? (nexusLinkY + 28) : (nexusStatusY + 28);
+            int nextY = (_nexusLink.Visible ? _nexusLink.Bottom : _nexusStatusLabel.Bottom) + 10;
             if (_nexusUpdateButton.Visible || _nexusStableButton.Visible)
             {
                 _nexusUpdateButton.Location = new Point(left, nextY);
                 _nexusStableButton.Location = new Point(_nexusUpdateButton.Right + 10, nextY);
-                nextY += 38;
+                nextY = Math.Max(_nexusUpdateButton.Bottom, _nexusStableButton.Bottom) + 8;
             }
 
             int descTitleY = nextY;
             _descLabel.Location = new Point(left, descTitleY);
 
-            _descriptionBox.Location = new Point(left, descTitleY + 20);
+            _descriptionBox.Location = new Point(left, _descLabel.Bottom + 5);
             _descriptionBox.Width = contentWidth;
 
             const int minimumDescriptionHeight = 44;
-            int fitTop = this.ClientSize.Height - 42 + scrollY;
+            int footerHeight = Math.Max(42, _openFolderButton.Height + Padding.Bottom);
+            int fitTop = ClientSize.Height - footerHeight + scrollY;
             int descriptionMinimum = minimumDescriptionHeight;
             // A few pixels short: squeeze the description rather than add a scrollbar.
             int shortfall = _descriptionBox.Top + descriptionMinimum + 10 - fitTop;
@@ -873,7 +890,7 @@ namespace Manager.Controls
             _openFolderButton.Left = left;
             _openFolderButton.Top = buttonTop;
             _descriptionBox.Height = Math.Max(descriptionMinimum, buttonTop - _descriptionBox.Top - 10);
-            AutoScrollMinSize = new Size(0, buttonTop - scrollY + 42);
+            AutoScrollMinSize = new Size(0, buttonTop - scrollY + footerHeight);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -893,6 +910,12 @@ namespace Manager.Controls
             _placeholderPanel.BackColor = palette.Surface;
             _placeholderTitle.ForeColor = palette.Text;
             _placeholderLabel.ForeColor = palette.TextMuted;
+            if (_nameLabel != null)
+                ApplyDetailTheme(palette);
+        }
+
+        private void ApplyDetailTheme(ThemePalette palette)
+        {
             _nameLabel.ForeColor = palette.Text;
             _versionLabel.ForeColor = palette.Text;
             _authorsLabel.ForeColor = palette.TextMuted;
