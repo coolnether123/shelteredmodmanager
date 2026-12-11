@@ -437,7 +437,8 @@ namespace Manager.Controls
 
         private void UpdateModApiStatus(ModItem mod)
         {
-            if (mod.ApiCompatibility != null && mod.ApiCompatibility.Requirements.Count > 0)
+            if (mod.ApiCompatibility != null &&
+                (mod.ApiCompatibility.Requirements.Count > 0 || mod.RequiresSmm2Update))
             {
                 string statusText = GetCompatibilityStatusText(mod.ApiCompatibility);
                 Color statusColor;

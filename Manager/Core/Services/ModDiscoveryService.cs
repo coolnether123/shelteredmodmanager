@@ -137,21 +137,17 @@ namespace Manager.Core.Services
                 var report = _apiCompatibilityService.Evaluate(assemblies, mod.DeclaredModApiVersion, mod.DeclaredShelteredApiVersion);
                 mod.ApiCompatibility = report;
 
-                if (report.Requirements.Count > 0)
+                mod.RequiredModApiVersion = report.RequirementSummary;
+                mod.IsModApiCompatible = report.IsCompatible;
+                if (report.Severity == ApiCompatibilitySeverity.Error)
                 {
-                    mod.RequiredModApiVersion = report.RequirementSummary;
-                    mod.IsModApiCompatible = report.IsCompatible;
-
-                    if (report.Severity == ApiCompatibilitySeverity.Error)
-                    {
-                        mod.Status = ModStatus.VersionMismatch;
-                        mod.StatusMessage = report.Summary;
-                    }
-                    else if (report.Severity == ApiCompatibilitySeverity.Warning && mod.Status == ModStatus.Ok)
-                    {
-                        mod.Status = ModStatus.Warning;
-                        mod.StatusMessage = report.Summary;
-                    }
+                    mod.Status = ModStatus.VersionMismatch;
+                    mod.StatusMessage = report.Summary;
+                }
+                else if (report.Severity == ApiCompatibilitySeverity.Warning && mod.Status == ModStatus.Ok)
+                {
+                    mod.Status = ModStatus.Warning;
+                    mod.StatusMessage = report.Summary;
                 }
             }
             catch { }

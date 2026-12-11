@@ -73,6 +73,7 @@ internal static class LegacyModMigrationFixture
         Directory.CreateDirectory(Path.Combine(oldMod, "Assemblies"));
         File.WriteAllText(Path.Combine(oldMod, "About/About.json"),
             "{\"id\":\"" + oldId + "\",\"name\":\"Family Expansion\",\"version\":\"1.0\"}");
+        File.WriteAllText(Path.Combine(oldMod, "About/Nexus.json"), "{\"gameDomain\":\"sheltered\",\"modId\":6}");
         File.Copy("LegacyPlugin.dll", Path.Combine(oldMod, "Assemblies/LegacyPlugin.dll"));
         var order = new LoadOrderService();
         order.SaveOrder(Path.Combine(wrapper, "mods"), new[] { "first", oldId, "last" });

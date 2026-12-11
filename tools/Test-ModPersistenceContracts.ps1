@@ -1,13 +1,13 @@
 [CmdletBinding()]
-param([string]$RepoRoot)
+param([string]$RepoRoot, [string]$ModApi, [string]$ManagedReferences)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
     $RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 }
-$pluginManager = Get-Content -LiteralPath (Join-Path $RepoRoot 'ModAPI/Core/PluginManager.cs') -Raw
-if ($pluginManager -notmatch '(?s)public void OnNewGame\(\)\s*\{\s*SaveSystemImpl\.ResetForNewGame\(\);\s*InvokeStaticLifecycleSubscribers\("OnNewGame"') {
-    throw 'Registered data must reset before New Game callbacks initialize it.'
+if (-not $ModApi) { $ModApi = Join-Path $RepoRoot 'Dist/SMM/ModAPI.dll' }
+if (-not $ManagedReferences) {
+    $ManagedReferences = Join-Path $RepoRoot 'Dist/SMM/bin'
 }
 $paths = @(
     'ModAPI/Util/ManualJson.cs',
@@ -28,7 +28,21 @@ Add-Type -TypeDefinition $source -Language CSharp
 $testRoot = Join-Path $RepoRoot ('.persistence-contracts-' + [guid]::NewGuid().ToString('N'))
 try {
     [ModPersistenceContracts]::Run($testRoot)
-    Write-Output 'New Game dispatch order: 1 passed, 0 failed.'
+    New-Item -ItemType Directory -Path $testRoot -Force | Out-Null
+    $testApi = Join-Path $testRoot 'ModAPI.dll'
+    Copy-Item -LiteralPath $ModApi -Destination $testApi
+    foreach ($name in 'UnityEngine.dll','UnityEngine.UI.dll','Assembly-CSharp.dll') {
+        $reference = Join-Path $ManagedReferences $name
+        if (Test-Path -LiteralPath $reference) { Copy-Item -LiteralPath $reference -Destination $testRoot }
+    }
+    $fixture = Join-Path $PSScriptRoot 'fixtures/NewGameOrdering.cs'
+    $output = Join-Path $testRoot 'NewGameOrdering.exe'
+    $compiler = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe"
+    & $compiler /nologo /target:exe "/out:$output" "/r:$testApi" $fixture
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    Push-Location $testRoot
+    try { & $output } finally { Pop-Location }
+    exit $LASTEXITCODE
 } finally {
     if (Test-Path -LiteralPath $testRoot) { Remove-Item -LiteralPath $testRoot -Recurse -Force }
 }

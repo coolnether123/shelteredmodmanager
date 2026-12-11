@@ -78,7 +78,7 @@ namespace Manager.Core.Services
             }
         }
 
-        internal void ReplaceModId(string modsPath, string oldId, string newId)
+        internal void ReplaceModId(string modsPath, string oldId, string newId, bool replayEnabled = false)
         {
             string[] current = ReadOrder(modsPath);
             var updated = new List<string>(current.Length);
@@ -98,7 +98,7 @@ namespace Manager.Core.Services
             }
             // The old ID's presence is the enabled flag. Drop stale copies of
             // the replacement ID so they cannot enable a disabled mod.
-            if (replaced || updated.Count != current.Length)
+            if (replaced || (!replayEnabled && updated.Count != current.Length))
                 SaveOrder(modsPath, updated);
         }
 

@@ -230,7 +230,7 @@ namespace Smm.Shared
                 case 9: return Index(2) + Coded(2, 2, 1, 27); // InterfaceImpl
                 case 10: return Coded(3, 2, 1, 26, 6, 27) + _strings + _blob; // MemberRef
                 case 11: return 2 + Coded(2, 4, 8, 23) + _blob; // Constant
-                case 12: return Coded(5, 6, 4, 1, 2, 8, 9, 10, 0, 14, 23, 20, 17, 26, 27, 32, 35, 38, 39, 40, 42, 44, 43)
+                case 12: return AttributeParentWidth()
                                 + Coded(3, 6, 10) + _blob; // CustomAttribute
                 case 13: return Coded(1, 4, 8) + _blob; // FieldMarshal
                 case 14: return 2 + Coded(2, 2, 6, 32) + _blob; // DeclSecurity

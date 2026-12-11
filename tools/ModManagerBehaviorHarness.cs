@@ -11,6 +11,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using AssemblyBuilderAccess = System.Reflection.Emit.AssemblyBuilderAccess;
@@ -37,6 +38,12 @@ internal static class ModManagerBehaviorHarness
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--restart-fixture")
+        {
+            Thread.Sleep(Timeout.Infinite);
+            return 0;
+        }
+
         string independentOutput = args.Length > 0 && args[0].Length > 0 ? args[0] : null;
         // Optional second argument: run only the tests whose names contain it.
         _only = args.Length > 1 ? args[1] : null;
@@ -133,6 +140,11 @@ internal static class ModManagerBehaviorHarness
             Run("folders already in the mods folder are refused", InstallRefusesInsideModsFolder);
             Run("replacing asks first, keeps a backup and can be declined", InstallReplace);
             Run("a locally installed Family Expansion port replaces its public alias", InstallLocalMigrationAlias);
+            Run("2.0.1 an unreadable mod DLL blocks enabling and has a player-facing status", UnreadableModDll);
+            Run("2.0.1 a private mod sharing the Family Expansion ID survives a local install", PrivateFamilyAlias);
+            Run("2.0.1 the replacement prompt uses the installed name", InstalledReplacementName);
+            Run("2.0.1 a published alias swap replays its enabled slot before clearing the journal", RecoverPublishedAlias);
+            Run("2.0.1 restart polling resumes after the existing game process exits", RestartAfterUnpreparedStartup);
             Run("a different mod in the target folder is never overwritten", InstallFolderCollision);
             Run("a failed replace leaves the installed mod intact", InstallRollbackOnLockedFile);
             Run("interrupted local swap restores the previous mod on startup", RecoverLocalSwap);
@@ -1256,6 +1268,8 @@ internal static class ModManagerBehaviorHarness
         string deep = Path.Combine(mods, "old-deep");
         WriteApiAbout(family, familyAlias, "1.0.1", "1.2.2.0");
         WriteApiAbout(deep, deepAlias, "1.0", "1.3.0.0");
+        File.WriteAllText(Path.Combine(family, "About/Nexus.json"), "{\"modId\":6}");
+        File.WriteAllText(Path.Combine(deep, "About/Nexus.json"), "{\"modId\":9}");
         Directory.CreateDirectory(Path.Combine(family, "Assemblies"));
         File.WriteAllBytes(Path.Combine(family, "Assemblies/LegacyFixture.dll"), LegacyPluginBytes());
         File.WriteAllText(Path.Combine(family, "player-data.txt"), "keep me");
@@ -1288,6 +1302,7 @@ internal static class ModManagerBehaviorHarness
         string mods = NewDir("nexus-rollback-order");
         string old = Path.Combine(mods, "family");
         WriteApiAbout(old, "coolnether123.FamilyExpansion", "1.0.1", "1.2.2.0");
+        File.WriteAllText(Path.Combine(old, "About/Nexus.json"), "{\"modId\":6}");
         string before = TreeSignature(old);
         string orderPath = Path.Combine(mods, "loadorder.json");
         File.WriteAllText(orderPath, "{invalid order");
@@ -2077,6 +2092,7 @@ internal static class ModManagerBehaviorHarness
         string mods = NewDir("local-family-alias");
         string family = Path.Combine(mods, "Family Expansion");
         WriteApiAbout(family, oldId, "1.0.1", "1.2.2.0");
+        File.WriteAllText(Path.Combine(family, "About/Nexus.json"), "{\"modId\":6}");
         Directory.CreateDirectory(Path.Combine(family, "Assemblies"));
         File.WriteAllBytes(Path.Combine(family, "Assemblies/LegacyFixture.dll"), LegacyPluginBytes());
         File.WriteAllText(Path.Combine(family, "player-data.txt"), "keep me");
@@ -2106,6 +2122,129 @@ internal static class ModManagerBehaviorHarness
         Check(File.Exists(Path.Combine(family, "player-data.txt")) &&
             !File.Exists(Path.Combine(family, "Assemblies/LegacyFixture.dll")) &&
             File.Exists(Path.Combine(result.BackupPath, "Assemblies/LegacyFixture.dll")), "data or DLL backup missing");
+    }
+
+    private static void UnreadableModDll()
+    {
+        string mods = NewDir("unreadable-library");
+        var order = new LoadOrderService();
+        foreach (string version in new string[] { null, "1.2.2.0" })
+        {
+            string root = Path.Combine(mods, version ?? "undeclared");
+            WriteApiAbout(root, "tester.broken", "1", version);
+            Directory.CreateDirectory(Path.Combine(root, "Assemblies"));
+            File.WriteAllBytes(Path.Combine(root, "Assemblies/Plugin.dll"), new byte[] { 0x4d, 0x5a });
+
+            var mod = new ModDiscoveryService(new Dictionary<string, string> { { "ModAPI", "2.0.0.0" } },
+                Path.Combine(_root, "ModAPI.dll")).DiscoverMod(root);
+            SameText("Could not read a mod file.", mod.StatusMessage, "library status");
+            using (var panel = new ModDetailsPanel())
+            {
+                panel.ShowMod(mod);
+                var label = (Label)Field(panel, "_modApiValue");
+                SameText("Could not read a mod file.", label.Text, "compatibility text");
+            }
+            order.SaveOrder(mods, new string[] { mod.Id });
+            Check(order.GetEnabledMods(new[] { mod }, mods).Count == 0, "unreadable mod remained enabled");
+        }
+    }
+
+    private static void PrivateFamilyAlias()
+    {
+        string mods = NewDir("private-family");
+        string installed = Path.Combine(mods, "Family Notes");
+        WriteModFolder(installed, "coolnether123.FamilyExpansion", "Family Notes", "1.0.1", null);
+        Directory.CreateDirectory(Path.Combine(installed, "Assemblies"));
+        File.WriteAllBytes(Path.Combine(installed, "Assemblies/Family Expansion.dll"), LegacyPluginBytes());
+        string before = TreeSignature(installed);
+        string zip = Path.Combine(_root, "family-port.zip");
+        WriteZip(zip, false, "Family Expansion/About/About.json", ApiAbout("com.procreation.framework", "1.1.0", "2.0.0.0"));
+        bool prompted = false;
+        string id, error;
+        var result = Installer().InstallLocalPackage(zip, mods, delegate { prompted = true; return true; }, out id, out error);
+        Check(!prompted && result != null && result.InstalledPath != installed, "private mod was selected for replacement: " + error);
+        SameText(before, TreeSignature(installed), "private package");
+    }
+
+    private static void InstalledReplacementName()
+    {
+        string mods = NewDir("replacement-name");
+        string installed = Path.Combine(mods, "old-name");
+        WriteModFolder(installed, "tester.rename", "My Installed Mod", "1", null);
+        string zip = Path.Combine(_root, "renamed-port.zip");
+        WriteZip(zip, false, "About/About.json", AboutJson("tester.rename", "Incoming Name", "2"));
+        string id, error, seenName = null;
+        Installer().InstallLocalPackage(zip, mods, delegate(string name, string path)
+        {
+            seenName = name;
+            return false;
+        }, out id, out error);
+        SameText("My Installed Mod", seenName, "name displayed in confirmation");
+    }
+
+    private static void RecoverPublishedAlias()
+    {
+        const string oldId = "coolnether123.FamilyExpansion";
+        const string newId = "com.procreation.framework";
+        foreach (string phase in new string[] { "published", "order-written", "disabled" })
+        {
+            string mods = NewDir("published-alias-" + phase);
+            WriteModFolder(Path.Combine(mods, "Family"), newId, "Family Expansion", "2", null);
+            WriteModFolder(Path.Combine(mods, "_smm_backup/Family-old"), oldId, "Family Expansion", "1", null);
+            string attempt = Path.Combine(mods, "_smm_staging/local-family");
+            Directory.CreateDirectory(attempt);
+            string receipt = Path.Combine(attempt, "pending-swap.json");
+            File.WriteAllText(receipt, new JavaScriptSerializer().Serialize(new[] {
+                "Family", "Family-old", oldId, newId, phase == "disabled" ? "disabled" : "enabled"
+            }));
+            var order = new LoadOrderService();
+            order.SaveOrder(mods, new[] { "first", phase == "published" ? oldId : newId, "last" });
+            Check((bool)Call(typeof(NexusInstallService), "RecoverPendingLocalInstalls", mods), "swap recovery did not replay the order");
+            Same(phase == "disabled" ? new[] { "first", "last" } : new[] { "first", newId, "last" },
+                order.ReadOrder(mods), phase);
+            Check(!File.Exists(receipt), "receipt remained after successful replay");
+        }
+    }
+
+    private static void RestartAfterUnpreparedStartup()
+    {
+        string root = NewDir("restart-after-running");
+        string exe = Path.Combine(root, "RestartFixture-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".exe");
+        File.Copy(Assembly.GetExecutingAssembly().Location, exe);
+        File.Copy(typeof(LoadOrderService).Assembly.Location, Path.Combine(root, "Manager.exe"));
+        string bin = Path.Combine(root, "SMM/Bin");
+        Directory.CreateDirectory(bin);
+        string manifest = Path.Combine(root, "manifest.json");
+        File.WriteAllText(manifest, "{}");
+        string request = Path.Combine(bin, "restart.json");
+        File.WriteAllText(request, new JavaScriptSerializer().Serialize(new {
+            Action = "Restart", LoadFromManifest = manifest, RequireExactManifest = true
+        }));
+        object form = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(ManagerType("Manager.MainForm"));
+        SetField(form, "_settings", new AppSettings { GamePath = exe, ModsPath = Path.Combine(root, "mods") });
+        using (var setup = new GameSetupTab())
+        using (var child = Process.Start(new ProcessStartInfo(exe, "--restart-fixture")
+            { UseShellExecute = false, CreateNoWindow = true }))
+        {
+            SetField(form, "_gameSetupTab", setup);
+            try
+            {
+                Check(!child.HasExited, "synthetic process did not start");
+                Call(form, "RestartPollTimer_Tick", null, EventArgs.Empty);
+                Check(File.Exists(request), "request was consumed before the process exited");
+            }
+            finally
+            {
+                if (!child.HasExited)
+                    child.Kill();
+                child.WaitForExit();
+            }
+
+            Call(form, "RestartPollTimer_Tick", null, EventArgs.Empty);
+            Check(!File.Exists(request), "restart request was never handled after exit");
+            Check(((TextBoxBase)Field(setup, "_logTextBox")).Text.Contains("manifest was missing mod metadata"),
+                "expected the request to reach the manifest launch guard");
+        }
     }
 
     private static void InstallFolderCollision()

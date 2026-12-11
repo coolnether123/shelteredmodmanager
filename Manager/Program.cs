@@ -82,7 +82,11 @@ namespace Manager
                 {
                     mainForm.Shown += delegate
                     {
-                        try { File.WriteAllText(updateHealthFile, "ready"); }
+                        try
+                        {
+                            Directory.CreateDirectory(Path.GetDirectoryName(updateHealthFile));
+                            File.WriteAllText(updateHealthFile, "ready");
+                        }
                         catch { }
                     };
                 }

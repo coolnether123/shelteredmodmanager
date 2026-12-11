@@ -3,7 +3,8 @@ param(
     [string]$CandidatePackage,
     [string]$PublishedRc6Package,
     [string]$CompiledSmm,
-    [switch]$ReviewOnly
+    [switch]$ReviewOnly,
+    [switch]$HungStartupOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -65,6 +66,43 @@ function Invoke-Updater {
     )
     $process = Start-Process -FilePath $updater -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
     return $process.ExitCode
+}
+
+function Test-HungStartup {
+    $hangRoot = Join-Path $testRoot 'hung-startup'
+    $current = Join-Path $hangRoot 'SMM'
+    $staged = Join-Path $hangRoot 'staged-SMM'
+    $backup = Join-Path $hangRoot 'backup-SMM'
+    $hung = Join-Path $testRoot 'HungManager.exe'
+    Add-Type -TypeDefinition 'public static class HungManager { public static void Main() { System.IO.File.WriteAllText(System.Environment.GetEnvironmentVariable("SMM_TEST_HUNG_PID"), System.Diagnostics.Process.GetCurrentProcess().Id.ToString()); System.Threading.Thread.Sleep(System.Threading.Timeout.Infinite); } }' -OutputAssembly $hung -OutputType WindowsApplication
+    New-TestTree -Root $current
+    New-TestTree -Root $staged -ManagerPath $hung
+    $marker = Join-Path $current 'known-good.dll'
+    [IO.File]::WriteAllText($marker, 'previous installation')
+    $env:SMM_TEST_HUNG_PID = Join-Path $hangRoot 'hung.pid'
+    $arguments = @('--parent-pid','0','--current',('"{0}"' -f $current),
+        '--staged',('"{0}"' -f $staged),'--backup',('"{0}"' -f $backup),
+        '--restart',('"{0}"' -f (Join-Path $current 'Manager.exe')), '--restart-on-rollback','false')
+    $process = Start-Process -FilePath $updater -ArgumentList $arguments -PassThru -WindowStyle Hidden
+    try {
+        if (-not $process.WaitForExit(75000)) { throw 'The updater kept waiting for a hung Manager.' }
+        if ($process.ExitCode -ne 1 -or -not (Test-Path -LiteralPath $marker) -or
+            -not (Test-Path -LiteralPath $env:SMM_TEST_HUNG_PID)) {
+            throw 'A hung Manager must be stopped and the previous installation restored.'
+        }
+        $childId = [int](Get-Content -LiteralPath $env:SMM_TEST_HUNG_PID)
+        if (Get-Process -Id $childId -ErrorAction SilentlyContinue) { throw 'Hung Manager still running after rollback.' }
+    } finally {
+        if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
+        if (Test-Path -LiteralPath $env:SMM_TEST_HUNG_PID) {
+            $child = Get-Process -Id ([int](Get-Content -LiteralPath $env:SMM_TEST_HUNG_PID)) -ErrorAction SilentlyContinue
+            if ($child -and $child.Path -eq (Join-Path $current 'Manager.exe')) {
+                $child.Kill()
+                $child.WaitForExit()
+            }
+        }
+        Remove-Item Env:SMM_TEST_HUNG_PID
+    }
 }
 
 function Assert-SameFile([string]$Left, [string]$Right) {
@@ -266,6 +304,12 @@ public static class FakeHealthyManager
     Add-Type -TypeDefinition 'public static class FakeEarlyExitManager { public static void Main(string[] args) { for (int i=0; i+1<args.Length; i++) if(args[i]=="--update-health-file") { System.IO.File.WriteAllText(args[i+1], "ready"); return; } } }' -OutputAssembly $earlyExitManagerPath -OutputType ConsoleApplication
     $env:SMM_UPDATER_NO_UI = '1'
 
+    if ($HungStartupOnly) {
+        Test-HungStartup
+        Write-Host 'Hung Manager rollback passed.'
+        return
+    }
+
     if ($ReviewOnly) {
         Test-RecoveryAcrossUpdates
         return
@@ -368,7 +412,8 @@ public static class FakeHealthyManager
     if ($exitCode -ne 0) { throw "Cross-volume-capable update returned exit code $exitCode." }
     if (-not (Test-Path -LiteralPath (Join-Path $crossCurrent 'cross-volume.dll'))) { throw 'Cross-volume staging payload was not promoted.' }
 
-    Write-Host 'Manager self-update process tests passed: 5 scenarios.'
+    Test-HungStartup
+    Write-Host 'Manager self-update process tests passed: 6 scenarios.'
     if ($CandidatePackage) { Test-Rc6Upgrade }
     Test-RecoveryAcrossUpdates
 }

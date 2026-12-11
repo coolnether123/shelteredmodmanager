@@ -57,7 +57,7 @@ namespace Smm.Shared
                     return missing;
             }
 
-            return null;
+            return CheckAttributeTypes(api, ref count);
         }
 
         private static bool IsModApi(TypeIdentity type)

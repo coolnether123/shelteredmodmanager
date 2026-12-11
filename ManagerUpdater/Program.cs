@@ -148,6 +148,11 @@ namespace ManagerUpdater
                 ValidateInstalledManager(options);
                 StartManager(options, log);
             }
+            catch (ManagerStillRunningException)
+            {
+                log.Write("The updated Manager is still running. The previous installation remains in backup.");
+                throw;
+            }
             catch
             {
                 if (currentMoved)
@@ -323,21 +328,26 @@ namespace ManagerUpdater
             startInfo.FileName = options.RestartExecutable;
             startInfo.WorkingDirectory = options.CurrentDirectory;
             startInfo.UseShellExecute = false;
-            string healthDirectory = Path.Combine(Path.GetTempPath(), "ShelteredModManager");
-            Directory.CreateDirectory(healthDirectory);
-            string healthFile = Path.Combine(
-                healthDirectory,
-                "ManagerHealth-" + Guid.NewGuid().ToString("N") + ".ready");
-            startInfo.Arguments = "--update-health-file " + QuoteArgument(healthFile);
+            string healthName = "ManagerHealth-" + Guid.NewGuid().ToString("N") + ".ready";
+            string healthFile = null;
             log.Write("Restarting " + options.RestartExecutable + ".");
 
-            Process process = ManagerProcessLauncher.Start(startInfo, log);
+            Process process = ManagerProcessLauncher.Start(startInfo, log, delegate(string tempPath)
+            {
+                string directory = Path.Combine(tempPath, "ShelteredModManager");
+                if (string.Equals(tempPath.TrimEnd('\\'), Path.GetTempPath().TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                    Directory.CreateDirectory(directory);
+                healthFile = Path.Combine(directory, healthName);
+                return "--update-health-file " + QuoteArgument(healthFile);
+            });
             if (process == null)
                 throw new InvalidOperationException("Manager.exe could not be restarted.");
             try
             {
-                // A running Manager may be waiting for the player. Roll back on
-                // process exit before readiness, never on elapsed startup time.
+                // The main window signals readiness before first-run prompts.
+                // limit-justified: The update must stop waiting and release its installation lock when startup hangs.
+                var startupLimit = TimeSpan.FromSeconds(60);
+                var elapsed = Stopwatch.StartNew();
                 while (true)
                 {
                     if (File.Exists(healthFile))
@@ -345,13 +355,28 @@ namespace ManagerUpdater
                         if (process.WaitForExit(1000))
                             throw new InvalidOperationException("The updated manager exited immediately after reporting startup.");
                         log.Write("Updated manager reported a healthy UI startup.");
-                        TryDeleteFile(healthFile);
                         return;
                     }
-                    process.Refresh();
-                    if (process.HasExited)
+                    if (process.WaitForExit(200))
                         throw new InvalidOperationException("The updated manager exited before reporting a healthy startup.");
-                    System.Threading.Thread.Sleep(200);
+                    if (elapsed.Elapsed >= startupLimit)
+                    {
+                        log.Write("Manager startup health signal timed out after " + elapsed.Elapsed.TotalSeconds +
+                            " seconds (limit " + startupLimit.TotalSeconds + ").");
+                        try
+                        {
+                            if (!process.HasExited)
+                                process.Kill();
+                            if (!process.WaitForExit(5000))
+                                throw new TimeoutException("The updated Manager did not stop.");
+                        }
+                        catch (Exception ex)
+                        {
+                            if (!process.HasExited)
+                                throw new ManagerStillRunningException(ex);
+                        }
+                        throw new TimeoutException("The updated Manager did not report startup within one minute.");
+                    }
                 }
             }
             finally
@@ -359,6 +384,12 @@ namespace ManagerUpdater
                 process.Dispose();
                 TryDeleteFile(healthFile);
             }
+        }
+
+        private sealed class ManagerStillRunningException : IOException
+        {
+            internal ManagerStillRunningException(Exception inner)
+                : base("Could not stop the updated Manager after its startup timed out.", inner) { }
         }
 
         private static void TryRestartPreviousManager(UpdateArguments options, UpdateLog log)
@@ -503,24 +534,31 @@ namespace ManagerUpdater
 
     internal static class ManagerProcessLauncher
     {
-        public static Process Start(ProcessStartInfo start, UpdateLog log)
+        public static Process Start(ProcessStartInfo start, UpdateLog log, Func<string, string> healthArguments = null)
         {
             try
             {
                 using (System.Security.Principal.WindowsIdentity identity = System.Security.Principal.WindowsIdentity.GetCurrent())
                 {
                     if (!IsElevated(identity.Token))
-                        return Process.Start(start);
+                        return StartWithCurrentToken(start, healthArguments);
                 }
-                return StartWithShellToken(start, log);
+                return StartWithShellToken(start, log, healthArguments);
             }
             catch (Exception ex)
             {
                 // A shell that is itself elevated (UAC off, built-in Administrator) has no normal-integrity token.
                 // Failing here would roll back a good update, so restart the way the updater always has.
                 log.Write("Cannot restart Manager at normal integrity; restarting with the updater's token. " + ex.Message);
-                return Process.Start(start);
+                return StartWithCurrentToken(start, healthArguments);
             }
+        }
+
+        private static Process StartWithCurrentToken(ProcessStartInfo start, Func<string, string> healthArguments)
+        {
+            if (healthArguments != null)
+                start.Arguments = healthArguments(Path.GetTempPath());
+            return Process.Start(start);
         }
 
         private static bool IsElevated(IntPtr token)
@@ -531,7 +569,7 @@ namespace ManagerUpdater
             return elevated != 0;
         }
 
-        private static Process StartWithShellToken(ProcessStartInfo start, UpdateLog log)
+        private static Process StartWithShellToken(ProcessStartInfo start, UpdateLog log, Func<string, string> healthArguments)
         {
             IntPtr shell = GetShellWindow();
             if (shell == IntPtr.Zero)
@@ -550,6 +588,8 @@ namespace ManagerUpdater
                     throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
                 if (!CreateEnvironmentBlock(out environment, primary, false))
                     throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                if (healthArguments != null)
+                    start.Arguments = healthArguments(GetShellTempPath(environment));
                 StartupInfo startup = new StartupInfo();
                 startup.Size = Marshal.SizeOf(typeof(StartupInfo));
                 startup.Desktop = @"winsta0\default";
@@ -576,6 +616,28 @@ namespace ManagerUpdater
                 if (token != IntPtr.Zero) CloseHandle(token);
                 if (shellProcess != IntPtr.Zero) CloseHandle(shellProcess);
             }
+        }
+
+        private static string GetShellTempPath(IntPtr environment)
+        {
+            string temp = null;
+            string profile = null;
+            for (IntPtr entry = environment; ; )
+            {
+                string value = Marshal.PtrToStringUni(entry);
+                if (string.IsNullOrEmpty(value))
+                    break;
+                // GetTempPath uses TMP, TEMP, then USERPROFILE.
+                if (value.StartsWith("TMP=", StringComparison.OrdinalIgnoreCase) && value.Length > 4)
+                    return value.Substring(4);
+                if (value.StartsWith("TEMP=", StringComparison.OrdinalIgnoreCase) && value.Length > 5)
+                    temp = value.Substring(5);
+                if (value.StartsWith("USERPROFILE=", StringComparison.OrdinalIgnoreCase) && value.Length > 12)
+                    profile = value.Substring(12);
+                entry = new IntPtr(entry.ToInt64() + (value.Length + 1) * 2);
+            }
+
+            return temp ?? profile ?? Environment.GetEnvironmentVariable("SystemRoot");
         }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

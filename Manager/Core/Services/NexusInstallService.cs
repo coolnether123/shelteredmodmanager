@@ -3,6 +3,7 @@ using System.IO;
 using System.Collections.Generic;
 using System.Net;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Web.Script.Serialization;
 using Manager.Core;
@@ -258,6 +259,12 @@ namespace Manager.Core.Services
                 if (!ModPackageSafety.ValidateInstallTarget(modsPath, targetPath, sourceModId, targetContext, out errorMessage, replacementId))
                     return null;
 
+                if (replacesAlias && !IsVerifiedAlias(targetPath, migration))
+                {
+                    errorMessage = "The installed mod could not be matched to this Nexus listing.";
+                    return null;
+                }
+
                 bool hadInstalledMod = Directory.Exists(targetPath);
                 bool migrating = replacesAlias || IsLegacyTarget(targetPath);
                 if (!ApiCompatibilityService.ValidateInstallPackage(sourceModRoot, sourceAbout, migrating, out errorMessage))
@@ -406,9 +413,17 @@ namespace Manager.Core.Services
                     continue;
 
                 var installed = ModItem.FromAbout(about, root, null);
-                var reference = resolver.Resolve(installed, migration.GameDomain);
-                if (reference == null || !migration.MatchesPage(reference.GameDomain, reference.ModId))
-                    continue;
+                if (migration.MatchesAlias(id))
+                {
+                    if (!IsVerifiedAlias(installed, migration))
+                        continue;
+                }
+                else
+                {
+                    var listing = resolver.Resolve(installed, migration.GameDomain);
+                    if (listing == null || !migration.MatchesPage(listing.GameDomain, listing.ModId))
+                        continue;
+                }
 
                 if (target != null)
                 {
@@ -418,6 +433,35 @@ namespace Manager.Core.Services
                 target = NexusInstallTargetContext.FromInstalledMod(installed);
             }
             return true;
+        }
+
+        private static bool IsVerifiedAlias(string path, NexusMigrationRegistry.Entry migration)
+        {
+            ModTypes.ModAboutInfo about;
+            string id, error;
+            return ModPackageSafety.TryReadRequiredAbout(path, out about, out id, out error) &&
+                migration.MatchesAlias(id) && IsVerifiedAlias(ModItem.FromAbout(about, path, null), migration);
+        }
+
+        private static bool IsVerifiedAlias(ModItem mod, NexusMigrationRegistry.Entry migration)
+        {
+            var listing = new NexusReferenceResolver().ResolveListing(mod, migration.GameDomain);
+            if (listing != null)
+                return migration.MatchesPage(listing.GameDomain, listing.ModId);
+            if (migration.ModId != 6)
+                return false;
+
+            // Family Expansion 1.0.1 on Nexus lists no page in its About.json.
+            const string publicDllHash = "71FB6325C9F3229E0361B324DEA419EABD91913C446E8B375A1A7EADD81D0B3A";
+            string dll = Path.Combine(Path.Combine(mod.RootPath, "Assemblies"), "Family Expansion.dll");
+            try
+            {
+                using (var stream = File.OpenRead(dll))
+                using (var sha = SHA256.Create())
+                    return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "") == publicDllHash;
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
         }
 
         /// <summary>
@@ -517,7 +561,12 @@ namespace Manager.Core.Services
                 if (targetContext != null)
                 {
                     existingPath = targetContext.ExistingInstalledPath;
-                    if (confirmReplace == null || !confirmReplace(about.name, existingPath))
+                    ModTypes.ModAboutInfo installedAbout;
+                    string installedId;
+                    if (!ModPackageSafety.TryReadRequiredAbout(existingPath, out installedAbout, out installedId, out errorMessage))
+                        return null;
+                    var installed = ModItem.FromAbout(installedAbout, existingPath, null);
+                    if (confirmReplace == null || !confirmReplace(installed.DisplayName, existingPath))
                         return null;
                 }
                 string replacedId = targetContext != null &&
@@ -541,6 +590,12 @@ namespace Manager.Core.Services
                     if (!ModPackageSafety.ValidateInstallTarget(modsPath, targetPath, modId, targetContext, out errorMessage,
                         replacedId != null ? modId : null))
                         return null;
+                    if (replacedId != null && NexusMigrationRegistry.TryGet(modId, out var migration) &&
+                        !IsVerifiedAlias(targetPath, migration))
+                    {
+                        errorMessage = "The installed mod changed. Refresh the mod list and try again.";
+                        return null;
+                    }
                     bool migrating = replacedId != null || IsLegacyTarget(targetPath);
                     if (!ApiCompatibilityService.ValidateInstallPackage(modRoot, about, migrating, out errorMessage))
                         return null;
@@ -593,8 +648,14 @@ namespace Manager.Core.Services
                     EnsureOrdinaryDirectory(backupRoot);
                     backup = CreateUniqueBackupPath(backupRoot, Path.GetFileName(target));
                     // Record both rename destinations before the live directory can disappear.
-                    var names = new[] { Path.GetFileName(target), Path.GetFileName(backup) };
-                    AtomicFile.WriteAllText(Path.Combine(attempt, PendingSwapFile), new JavaScriptSerializer().Serialize(names));
+                    var receipt = new List<string> { Path.GetFileName(target), Path.GetFileName(backup) };
+                    if (replacedId != null)
+                    {
+                        bool enabled = Array.Exists(new LoadOrderService().ReadOrder(modsPath),
+                            id => string.Equals(id, replacedId, StringComparison.OrdinalIgnoreCase));
+                        receipt.AddRange(new[] { replacedId, modId, enabled ? "enabled" : "disabled" });
+                    }
+                    AtomicFile.WriteAllText(Path.Combine(attempt, PendingSwapFile), new JavaScriptSerializer().Serialize(receipt));
                     Directory.Move(target, backup);
                     preserveJournal = true;
                 }
@@ -651,7 +712,7 @@ namespace Manager.Core.Services
                     if (File.Exists(receipt))
                     {
                         string[] names = new JavaScriptSerializer().Deserialize<string[]>(File.ReadAllText(receipt));
-                        if (names == null || names.Length != 2 || !IsSwapFolderName(names[0]) || !IsSwapFolderName(names[1]) ||
+                        if (names == null || (names.Length != 2 && names.Length != 5) || !IsSwapFolderName(names[0]) || !IsSwapFolderName(names[1]) ||
                             ModPackageSafety.IsReservedModFolderName(names[0]))
                             throw new InvalidDataException("Invalid mod replacement receipt: " + receipt);
 
@@ -665,6 +726,23 @@ namespace Manager.Core.Services
                             EnsureOrdinaryDirectory(backupRoot);
                             EnsureOrdinaryDirectory(backup);
                             Directory.Move(backup, target);
+                            restored = true;
+                        }
+                        else if (names.Length == 5 && !Directory.Exists(Path.Combine(attempt, "payload")))
+                        {
+                            // The payload rename completed. Replay before removing the receipt,
+                            // including after a crash between saving the order and cleanup.
+                            ModTypes.ModAboutInfo about;
+                            string liveId, error;
+                            NexusMigrationRegistry.Entry migration;
+                            if (!NexusMigrationRegistry.TryGet(names[3], out migration) ||
+                                !migration.MatchesPackageId(names[3]) || !migration.MatchesAlias(names[2]) ||
+                                (names[4] != "enabled" && names[4] != "disabled") ||
+                                !ModPackageSafety.TryReadRequiredAbout(target, out about, out liveId, out error) ||
+                                !migration.MatchesPackageId(liveId))
+                                throw new InvalidDataException("Could not identify the published mod replacement.");
+
+                            new LoadOrderService().ReplaceModId(modsPath, names[2], names[3], names[4] == "enabled");
                             restored = true;
                         }
                     }

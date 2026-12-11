@@ -12,7 +12,7 @@ namespace Manager.Core.Services
     public class NexusReferenceResolver
     {
         private static readonly Regex NexusUrlRegex =
-            new Regex(@"nexusmods\.com/(?<domain>[^/\s]+)/mods/(?<id>\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            new Regex(@"^/(?<domain>[^/]+)/mods/(?<id>[0-9]+)(?:/|$)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         [Serializable]
         private sealed class NexusSidecar
@@ -22,6 +22,19 @@ namespace Manager.Core.Services
         }
 
         public NexusModReference Resolve(ModItem mod, string fallbackGameDomain)
+        {
+            var listed = ResolveListing(mod, fallbackGameDomain);
+            if (listed != null)
+                return listed;
+
+            NexusMigrationRegistry.Entry entry;
+            if (mod != null && mod.HasValidAbout && NexusMigrationRegistry.TryGet(mod.Id, out entry))
+                return new NexusModReference { GameDomain = entry.GameDomain, ModId = entry.ModId };
+
+            return null;
+        }
+
+        internal NexusModReference ResolveListing(ModItem mod, string fallbackGameDomain)
         {
             if (mod == null)
                 return null;
@@ -66,10 +79,6 @@ namespace Manager.Core.Services
                 };
             }
 
-            NexusMigrationRegistry.Entry entry;
-            if (mod.HasValidAbout && NexusMigrationRegistry.TryGet(mod.Id, out entry))
-                return new NexusModReference { GameDomain = entry.GameDomain, ModId = entry.ModId };
-
             return null;
         }
 
@@ -78,10 +87,14 @@ namespace Manager.Core.Services
             gameDomain = null;
             modId = 0;
 
-            if (string.IsNullOrEmpty(website))
+            Uri uri;
+            if (!Uri.TryCreate(website, UriKind.Absolute, out uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+                (!string.Equals(uri.Host, "www.nexusmods.com", StringComparison.OrdinalIgnoreCase) &&
+                 !string.Equals(uri.Host, "nexusmods.com", StringComparison.OrdinalIgnoreCase)))
                 return false;
 
-            var match = NexusUrlRegex.Match(website);
+            var match = NexusUrlRegex.Match(uri.AbsolutePath);
             if (!match.Success)
                 return false;
 

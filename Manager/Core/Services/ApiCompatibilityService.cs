@@ -71,15 +71,18 @@ namespace Manager.Core.Services
             AddDeclaredRequirement(report, ModApiName, declaredModApiVersion);
             AddDeclaredRequirement(report, ShelteredApiName, declaredShelteredApiVersion);
 
-            if (report.RunsInLegacyMode && inspectionFailure != null)
+            if (inspectionFailure != null)
             {
                 report.RequiresSmm2Update = true;
-                report.UnresolvedReference = report.UnresolvedReference ?? inspectionFailure;
+                report.UnresolvedReference = inspectionFailure;
+                report.AddMessage(ApiCompatibilitySeverity.Error, "Could not read a mod file. Reinstall the mod and try again.");
             }
             report.RunsInLegacyMode &= !report.RequiresSmm2Update && report.IsCompatible;
             if (report.RunsInLegacyMode)
                 report.AddMessage(ApiCompatibilitySeverity.Info, LegacyModCompatibility.RunningMessage);
             PopulateSummaries(report);
+            if (inspectionFailure != null)
+                report.Summary = "Could not read a mod file.";
             return report;
         }
 

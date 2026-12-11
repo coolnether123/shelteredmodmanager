@@ -2645,8 +2645,7 @@ namespace Manager
 
         private void RestartPollTimer_Tick(object sender, EventArgs e)
         {
-            if (!_startupPreparationPending && !_preparingFirstRun &&
-                string.Equals(_preparedGamePath, _settings.GamePath, StringComparison.OrdinalIgnoreCase))
+            if (!_startupPreparationPending && !_preparingFirstRun)
                 CheckAndHandleRestartRequest();
         }
 
@@ -2718,6 +2717,9 @@ namespace Manager
                         File.Delete(restartPath);
                         return;
                     }
+
+                    if (!PrepareFirstRun(false))
+                        return;
 
                     // Read Manifest
                     ManagerSlotManifest manifest = null;

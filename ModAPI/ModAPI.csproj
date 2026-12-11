@@ -185,6 +185,9 @@
     <Compile Include="..\Shared\ModAssemblyContract.cs">
       <Link>Shared\ModAssemblyContract.cs</Link>
     </Compile>
+    <Compile Include="..\Shared\ModAssemblyAttributes.cs">
+      <Link>Shared\ModAssemblyAttributes.cs</Link>
+    </Compile>
     <Compile Include="..\Shared\LegacyModCompatibility.cs">
       <Link>Shared\LegacyModCompatibility.cs</Link>
     </Compile>

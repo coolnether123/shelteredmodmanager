@@ -140,8 +140,7 @@ namespace Manager
             catch (Exception ex)
             {
                 Console.WriteLine($"[AssemblyVersionChecker] Error reading API references from {Path.GetFileName(modDllPath)}: {ex.Message}");
-                if (compatibility != null)
-                    results.Add(new ModAssemblyVersion { InspectionFailure = Path.GetFileName(modDllPath) + ": " + ex.Message });
+                results.Add(new ModAssemblyVersion { InspectionFailure = Path.GetFileName(modDllPath) + ": " + ex.Message });
             }
 
             return results;
@@ -224,8 +223,7 @@ namespace Manager
             catch (Exception ex)
             {
                 Console.WriteLine($"[AssemblyVersionChecker] Error scanning assemblies in {modPath}: {ex.Message}");
-                if (compatibility != null)
-                    results.Add(new ModAssemblyVersion { InspectionFailure = ex.Message });
+                results.Add(new ModAssemblyVersion { InspectionFailure = ex.Message });
             }
 
             return results;
