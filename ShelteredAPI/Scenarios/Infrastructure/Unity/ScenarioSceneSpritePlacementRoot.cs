@@ -4,6 +4,7 @@ namespace ShelteredAPI.Scenarios.Infrastructure.Unity{
     {
         private const string RuntimeRootName = "ShelteredAPI.SceneSpritePlacements";
         private GameObject _runtimeRoot;
+        private bool _checkedForStaleRoots;
 
         public GameObject CreateFresh()
         {
@@ -13,17 +14,17 @@ namespace ShelteredAPI.Scenarios.Infrastructure.Unity{
 
         public void Clear()
         {
-            DestroyKnownRoot();
-            DestroyNamedRoots();
+            if (_runtimeRoot != null)
+                Object.Destroy(_runtimeRoot);
             _runtimeRoot = null;
-        }
 
-        private void DestroyKnownRoot()
-        {
-            if (_runtimeRoot == null)
+            // Recover roots left by an earlier runtime instance. Subsequent clears
+            // run from the quest update and can use the root this instance owns.
+            if (_checkedForStaleRoots)
                 return;
 
-            Object.Destroy(_runtimeRoot);
+            DestroyNamedRoots();
+            _checkedForStaleRoots = true;
         }
 
         private static void DestroyNamedRoots()
