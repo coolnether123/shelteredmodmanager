@@ -1,6 +1,6 @@
 # Input keybindings guide
 
-SMM 2.0 moved Sheltered input integrations from `ModAPI.dll` to `ShelteredAPI.dll`. See the canonical [assembly boundary and stability rules](README.md#assembly-boundary-canonical); this guide covers the input workflow.
+SMM 2.0 moved Sheltered input integrations from `ModAPI.dll` to `ShelteredAPI.dll`. See the canonical [assembly boundary and stability rules](README.md#assembly-boundary); this guide covers the input workflow.
 
 Sheltered Mod Manager v2.0 exposes rebindable controls through a split runtime:
 
@@ -41,9 +41,17 @@ Action ids should be stable, unique, and namespaced to your mod id. Changing an 
 Read actions by id instead of calling Unity input directly:
 
 ```csharp
-if (InputActionRegistry.IsDown("com.example.quick_toggle"))
+using ModAPI.InputActions;
+
+public static class Example
 {
-    ToggleOverlay();
+    public static void Poll(System.Action toggleOverlay)
+    {
+        if (InputActionRegistry.IsDown("com.example.quick_toggle"))
+        {
+            toggleOverlay();
+        }
+    }
 }
 ```
 
@@ -99,9 +107,15 @@ Sheltered runtime tuning is exposed through `ShelteredInput`:
 ```csharp
 using ShelteredAPI.Input;
 
-ShelteredInput.ZoomSpeed = 1.25f;
-ShelteredInput.TouchpadMovementSpeed = ShelteredInput.DefaultTouchpadMovementSpeed;
-ShelteredInput.MouseScrollSpeed = ShelteredInput.NormalizeSpeedScale(1.1f, ShelteredInput.DefaultMouseScrollSpeed);
+public static class Example
+{
+    public static void TuneInput()
+    {
+        ShelteredInput.ZoomSpeed = 1.25f;
+        ShelteredInput.TouchpadMovementSpeed = ShelteredInput.DefaultTouchpadMovementSpeed;
+        ShelteredInput.MouseScrollSpeed = ShelteredInput.NormalizeSpeedScale(1.1f, ShelteredInput.DefaultMouseScrollSpeed);
+    }
+}
 ```
 
 These values are persisted by the Controls provider when changed through the settings UI and applied when settings load.

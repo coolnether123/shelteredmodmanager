@@ -1,6 +1,6 @@
 # Scenario authoring architecture
 
-This reference defines ownership inside the optional in-game scenario editor. Mod authors should use the [custom scenarios guide](Custom_Scenarios_Guide.md).
+This reference defines ownership inside the optional in-game scenario editor. Mod authors should use the [custom scenarios guide](../Custom_Scenarios_Guide.md).
 
 ## Assembly boundary
 

@@ -1,12 +1,10 @@
 # ShelteredAPI actors and characters
 
-SMM 2.0 moved Sheltered-specific character access out of ModAPI. See the canonical [assembly boundary and typed escape-hatch rule](README.md#assembly-boundary-canonical) before choosing an API.
+SMM 2.0 moved Sheltered-specific character access out of ModAPI. See the canonical [assembly boundary and typed escape-hatch rule](README.md#assembly-boundary) before choosing an API.
 
 This guide covers the actor system exposed through:
 
-```csharp
-IPluginContext.Actors
-```
+Use `IPluginContext.Actors`.
 
 Live character proxy `Data` reads the current body, gender, skin color and hair color. Edits write back on the character tick. `MeshId` selects a body and its gender; an `IsMale` edit without a body edit selects the standard body for that gender and the character's age group. Invalid or unavailable bodies leave the current body in place. Color edits update both the live mesh and the character's saved color fields.
 
@@ -39,7 +37,15 @@ public class MyMod : IModPlugin
 Every actor uses a typed `ActorId`:
 
 ```csharp
-var id = new ActorId(ActorKind.Citizen, 1, "mymod");
+using ModAPI.Actors;
+
+public static class Example
+{
+    public static ActorId CreateCitizenId()
+    {
+        return new ActorId(ActorKind.Citizen, 1, "mymod");
+    }
+}
 ```
 
 - `Kind` prevents collisions between players, visitors, factions, and synthetic actors.
@@ -50,34 +56,53 @@ Sheltered character actors can be addressed without depending on the internal
 mirror rules:
 
 ```csharp
-ActorId alice = ShelteredActors.FamilyMemberActorId(uniqueMemberId);
-ActorId visitor = ShelteredActors.VisitorActorId(uniqueVisitorId);
-ActorId synthetic = ShelteredActors.SyntheticCharacterActorId(uniqueCharacterId, "mymod");
+using ModAPI.Actors;
+using ModAPI.Core;
+using ShelteredAPI.Actors;
+using ShelteredAPI.Characters.Abstractions;
 
-ICharacterProxy character;
-if (ShelteredActors.TryGetCharacter(alice, out character))
+public static class Example
 {
-    ctx.Log.Info(character.Name);
+    public static void IdentifyCharacters(IPluginContext ctx, int uniqueMemberId, int uniqueVisitorId, int uniqueCharacterId)
+    {
+        ActorId alice = ShelteredActors.FamilyMemberActorId(uniqueMemberId);
+        ActorId visitor = ShelteredActors.VisitorActorId(uniqueVisitorId);
+        ActorId synthetic = ShelteredActors.SyntheticCharacterActorId(uniqueCharacterId, "mymod");
+
+        ICharacterProxy character;
+        if (ShelteredActors.TryGetCharacter(alice, out character))
+        {
+            ctx.Log.Info(character.Name);
+        }
+    }
 }
 ```
 
 ## 3. Creating actors
 
 ```csharp
-var actor = _actors.Create(new ActorCreateRequest
+using ModAPI.Actors;
+
+public static class Example
 {
-    Kind = ActorKind.Citizen,
-    Domain = "mymod",
-    LifecycleState = ActorLifecycleState.Registered,
-    PresenceState = ActorPresenceState.Offscreen,
-    Flags = ActorFlags.Persistent | ActorFlags.Synthetic,
-    Origin = new ActorOrigin
+    public static void CreateCitizen(IActorSystem actors)
     {
-        SourceModId = "mymod",
-        SourceKey = "mymod.citizen.1",
-        Generator = "worldgen"
+        var actor = actors.Create(new ActorCreateRequest
+        {
+            Kind = ActorKind.Citizen,
+            Domain = "mymod",
+            LifecycleState = ActorLifecycleState.Registered,
+            PresenceState = ActorPresenceState.Offscreen,
+            Flags = ActorFlags.Persistent | ActorFlags.Synthetic,
+            Origin = new ActorOrigin
+            {
+                SourceModId = "mymod",
+                SourceKey = "mymod.citizen.1",
+                Generator = "worldgen"
+            }
+        });
     }
-});
+}
 ```
 
 ## 4. Built-in components
@@ -85,23 +110,39 @@ var actor = _actors.Create(new ActorCreateRequest
 Profile data:
 
 ```csharp
-_actors.Set(actor.Id, new ActorProfileComponent
+using ModAPI.Actors;
+
+public static class Example
 {
-    FirstName = "Aria",
-    LastName = "Stone",
-    Health = 85,
-    MaxHealth = 100
-}, "shelteredapi");
+    public static void SetProfile(IActorSystem actors, IActorRecord actor)
+    {
+        actors.Set(actor.Id, new ActorProfileComponent
+        {
+            FirstName = "Aria",
+            LastName = "Stone",
+            Health = 85,
+            MaxHealth = 100
+        }, "shelteredapi");
+    }
+}
 ```
 
 Attribute storage for mods:
 
 ```csharp
-var attrs = new ActorAttributeSetComponent();
-attrs.SetValue("mymod.reputation", 42f, "mymod");
-attrs.SetValue("mymod.courage", 8f, "mymod");
+using ModAPI.Actors;
 
-_actors.Set(actor.Id, attrs, "mymod");
+public static class Example
+{
+    public static void SetAttributes(IActorSystem actors, IActorRecord actor)
+    {
+        var attrs = new ActorAttributeSetComponent();
+        attrs.SetValue("mymod.reputation", 42f, "mymod");
+        attrs.SetValue("mymod.courage", 8f, "mymod");
+
+        actors.Set(actor.Id, attrs, "mymod");
+    }
+}
 ```
 
 ## 5. Custom components
@@ -109,6 +150,9 @@ _actors.Set(actor.Id, attrs, "mymod");
 Define a namespaced component:
 
 ```csharp
+using System;
+using ModAPI.Actors;
+
 [Serializable]
 public class PersonalityComponent : IActorComponent
 {
@@ -124,33 +168,63 @@ public class PersonalityComponent : IActorComponent
 Register a serializer once:
 
 ```csharp
-_actors.RegisterSerializer(
-    new ActorJsonComponentSerializer<PersonalityComponent>("mymod.personality", 1));
+using ModAPI.Actors;
+
+public static class Example
+{
+    public sealed class PersonalityComponent : IActorComponent
+    {
+        public string Disposition;
+        public int Loyalty;
+        public string ComponentId { get { return "mymod.personality"; } }
+        public int Version { get { return 1; } }
+        public ActorConflictPolicy ConflictPolicy { get { return ActorConflictPolicy.Replace; } }
+    }
+
+    public static void Register(IActorSystem actors)
+    {
+        actors.RegisterSerializer(
+            new ActorJsonComponentSerializer<PersonalityComponent>("mymod.personality", 1));
+    }
+}
 ```
 
 Attach/query/remove:
 
 ```csharp
-_actors.Set(actor.Id, new PersonalityComponent { Disposition = "calm", Loyalty = 7 }, "mymod");
+using ModAPI.Actors;
 
-PersonalityComponent personality;
-if (_actors.TryGet(actor.Id, out personality))
+public static class Example
 {
-    int loyalty = personality.Loyalty;
+    public static void Update<T>(IActorSystem actors, ActorId actorId, T component) where T : class, IActorComponent
+    {
+        actors.Set(actorId, component, "mymod");
+        T stored;
+        if (actors.TryGet(actorId, out stored))
+        {
+            actors.Remove(actorId, stored.ComponentId, "mymod");
+        }
+    }
 }
-
-_actors.Remove(actor.Id, "mymod.personality", "mymod");
 ```
 
 ## 6. Queries
 
 ```csharp
-var persistentCitizens = _actors.Enumerate(
-    _actors.Query()
-        .ByKind(ActorKind.Citizen)
-        .OnlyPersistent()
-        .WithComponent("mymod.personality")
-        .Build());
+using ModAPI.Actors;
+
+public static class Example
+{
+    public static void FindCitizens(IActorSystem actors)
+    {
+        var persistentCitizens = actors.Enumerate(
+            actors.Query()
+                .ByKind(ActorKind.Citizen)
+                .OnlyPersistent()
+                .WithComponent("mymod.personality")
+                .Build());
+    }
+}
 ```
 
 ## 7. Bindings
@@ -159,30 +233,43 @@ Bindings let a mod declare stable external identity for an actor without forcing
 other mods to know that mod's concrete runtime types.
 
 ```csharp
-var actor = _actors.Ensure(new ActorCreateRequest
-{
-    Kind = ActorKind.Faction,
-    Domain = "factionoverhaul",
-    Flags = ActorFlags.Persistent | ActorFlags.Synthetic,
-    LifecycleState = ActorLifecycleState.Active,
-    PresenceState = ActorPresenceState.Offscreen
-});
+using ModAPI.Actors;
 
-_actors.Bind(actor.Id, new ActorBinding
+public static class Example
 {
-    BindingType = "factionoverhaul.faction",
-    BindingKey = "12",
-    SourceModId = "factionoverhaul",
-    Persistent = true
-}, true);
+    public static void BindFaction(IActorSystem actors)
+    {
+        var actor = actors.Ensure(new ActorCreateRequest
+        {
+            Kind = ActorKind.Faction,
+            Domain = "factionoverhaul",
+            Flags = ActorFlags.Persistent | ActorFlags.Synthetic,
+            LifecycleState = ActorLifecycleState.Active,
+            PresenceState = ActorPresenceState.Offscreen
+        });
+
+        actors.Bind(actor.Id, new ActorBinding
+        {
+            BindingType = "factionoverhaul.faction",
+            BindingKey = "12",
+            SourceModId = "factionoverhaul",
+            Persistent = true
+        }, true);
+    }
+}
 ```
 
 Other systems can resolve that actor later:
 
 ```csharp
-ActorId actorId;
-if (_actors.TryResolve("factionoverhaul.faction", "12", out actorId))
+using ModAPI.Actors;
+
+public static class Example
 {
+    public static bool TryFindFaction(IActorSystem actors, out ActorId actorId)
+    {
+        return actors.TryResolve("factionoverhaul.faction", "12", out actorId);
+    }
 }
 ```
 
@@ -190,9 +277,11 @@ if (_actors.TryResolve("factionoverhaul.faction", "12", out actorId))
 
 Adapters are modular sync/reconciliation units. A large mod can register many of
 them, one per subsystem, without pushing its internal storage model into the
-actor registry.
+actor registry. Register an adapter through `IActorAdapterRegistry.RegisterAdapter` during plugin initialization.
 
 ```csharp
+using ModAPI.Actors;
+
 public sealed class FactionRosterAdapter : IActorAdapter
 {
     public string AdapterId { get { return "factionoverhaul.roster"; } }
@@ -202,13 +291,13 @@ public sealed class FactionRosterAdapter : IActorAdapter
     {
     }
 }
-
-_actors.RegisterAdapter(new FactionRosterAdapter());
 ```
 
 ## 9. Simulation
 
 ```csharp
+using ModAPI.Actors;
+
 public class LoyaltyDecaySystem : IActorSimulationSystem
 {
     public string SystemId { get { return "mymod.loyalty_decay"; } }
@@ -223,22 +312,30 @@ public class LoyaltyDecaySystem : IActorSimulationSystem
                 .Build());
     }
 }
-
-_actors.RegisterSystem(new LoyaltyDecaySystem());
 ```
 
-Registered systems run on the shared actor scheduler. Do not call `_actors.Tick(...)` after registering: `Tick` advances the shared clock and runs every registered system, including other mods' systems. Call it only from code that owns the whole actor lifecycle, such as an isolated test.
+Register the system with `IActorSimulationScheduler.RegisterSystem`. The shared actor scheduler runs registered systems. Calling `IActorSimulationScheduler.Tick` advances the shared clock and runs every registered system, including other mods' systems. Call it only from code that owns the whole actor lifecycle, such as an isolated test.
 
 ## 10. Events and persistence
 
 ```csharp
-_actors.Subscribe(evt =>
+using ModAPI.Actors;
+using System;
+
+public static class Example
 {
-    if (evt.EventType == ActorEventType.ComponentAdded)
+    public static IDisposable Subscribe(IActorSystem actors, Action onComponentAdded)
     {
+        return actors.Subscribe(evt =>
+        {
+            if (evt.EventType == ActorEventType.ComponentAdded)
+                onComponentAdded();
+        });
     }
-});
+}
 ```
+
+Dispose the returned subscription when the plugin stops.
 
 - Persistent actors/components are saved through the actor save envelope.
 - Persistent bindings are saved with the actor entry and restored on load.
@@ -256,16 +353,22 @@ using ShelteredAPI.Characters;
 using ShelteredAPI.Characters.Abstractions;
 using ShelteredAPI.Characters.Models;
 
-ICharacterProxy firstShelterMember = ShelteredCharacters.Query()
-    .FromSource(CharacterSource.RealFamily)
-    .InState(CharacterState.InShelter)
-    .FirstOrDefault();
+public static class Example
+{
+    public static void FindAndCreate()
+    {
+        ICharacterProxy firstShelterMember = ShelteredCharacters.Query()
+            .FromSource(CharacterSource.RealFamily)
+            .InState(CharacterState.InShelter)
+            .FirstOrDefault();
 
-ICharacterProxy persistentNpc = ShelteredCharacters.CreateSyntheticCharacter(
-    "Mara",
-    "Vale",
-    "mymod.mara",
-    "mymod");
+        ICharacterProxy persistentNpc = ShelteredCharacters.CreateSyntheticCharacter(
+            "Mara",
+            "Vale",
+            "mymod.mara",
+            "mymod");
+    }
+}
 ```
 
 The stable character API consists of `ICharacterProxy`, `ICharacterData`,
@@ -275,10 +378,19 @@ The stable character API consists of `ICharacterProxy`, `ICharacterData`,
 Raw Sheltered runtime types are available only through explicit escape hatches:
 
 ```csharp
-ICharacterProxy proxy = ShelteredCharacters.FromFamilyMember(member);
-FamilyMember member = ShelteredCharacters.FindFamilyMember(proxy);
+using ShelteredAPI.Characters;
+using ShelteredAPI.Characters.Abstractions;
 
-ShelteredCharacters.SwapEncounterCharacter(encounterCharacter, proxy);
+public static class Example
+{
+    public static void Swap(FamilyMember member, EncounterCharacter encounterCharacter)
+    {
+        ICharacterProxy proxy = ShelteredCharacters.FromFamilyMember(member);
+        FamilyMember original = ShelteredCharacters.FindFamilyMember(proxy);
+
+        ShelteredCharacters.SwapEncounterCharacter(encounterCharacter, proxy);
+    }
+}
 ```
 
 Prefer actor ids, proxies, and DTOs for normal mod logic. Use the raw

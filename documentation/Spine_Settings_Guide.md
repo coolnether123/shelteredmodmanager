@@ -43,16 +43,21 @@ Common metadata is:
 ## Numeric controls
 
 ```csharp
-[ModSetting(
-    "Pregnancy duration",
-    Min = 1f,
-    Max = 14f,
-    StepSize = 0.5f,
-    FineStepSize = 0.25f,
-    LargeStepSize = 2f,
-    ValueFormat = "0.##",
-    UnitSuffix = " days")]
-public float PregnancyDurationDays = 4f;
+using ModAPI.Spine;
+
+public sealed class Example
+{
+    [ModSetting(
+        "Pregnancy duration",
+        Min = 1f,
+        Max = 14f,
+        StepSize = 0.5f,
+        FineStepSize = 0.25f,
+        LargeStepSize = 2f,
+        ValueFormat = "0.##",
+        UnitSuffix = " days")]
+    public float PregnancyDurationDays = 4f;
+}
 ```
 
 Slider dragging is granular by default. Set `SliderStepMode = SliderStepMode.Stepped` to snap dragging to `StepSize`.
@@ -67,22 +72,42 @@ Slider dragging is granular by default. Set `SliderStepMode = SliderStepMode.Ste
 `OnChanged`, `VisibilityMethod`, `ValidateMethod`, and `OptionsSource` contain member names on the settings object. Keep those methods and properties when trimming unused code because the scanner resolves them by reflection.
 
 ```csharp
-[ModSetting(
-    "Alert sound",
-    Type = SettingType.Choice,
-    OptionsSource = "GetAlertSounds",
-    OnChanged = "OnAlertSoundChanged")]
-public string AlertSound = "Bell";
+using ModAPI.Spine;
+
+public sealed class Example
+{
+    [ModSetting(
+        "Alert sound",
+        Type = SettingType.Choice,
+        OptionsSource = nameof(GetAlertSounds),
+        OnChanged = nameof(OnAlertSoundChanged))]
+    public string AlertSound = "Bell";
+
+    private string[] GetAlertSounds()
+    {
+        return new[] { "Bell", "Chime" };
+    }
+
+    private void OnAlertSoundChanged()
+    {
+        // Update the sound used by the mod.
+    }
+}
 ```
 
 Use `ModSettingPresetAttribute` to declare named values:
 
 ```csharp
-[ModSetting("Enemy health")]
-[ModSettingPreset("Easy", 50)]
-[ModSettingPreset("Normal", 100)]
-[ModSettingPreset("Hard", 250)]
-public int EnemyHealth = 100;
+using ModAPI.Spine;
+
+public sealed class Example
+{
+    [ModSetting("Enemy health")]
+    [ModSettingPreset("Easy", 50)]
+    [ModSettingPreset("Normal", 100)]
+    [ModSettingPreset("Hard", 250)]
+    public int EnemyHealth = 100;
+}
 ```
 
 ## Per-save settings

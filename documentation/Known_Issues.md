@@ -1,29 +1,25 @@
-# Known issues
+# Known issues in 2.0.0
 
-SMM 2.0 is still in prerelease review. The repository does not yet have a final `v2.0.0` tag.
+Nexus sign-in uses a personal API key. OAuth is disabled in 2.0.0. The items below are the follow-ups listed in the 2.0.0 changelog.
 
-## Nexus sign-in and direct install
+## Installs, saves and updates
 
-Nexus verified SMM and issued the public OAuth client ID. Metadata browsing works without sign-in. Real-account sign-in, token refresh and revocation, and authorized downloads still need live verification before stable release.
+- Mounted or junctioned installs and read-only scenario assets have edge cases.
+- Data-only scenarios can be counted as loaded. Cross-save persistence, first-run deletion guards and default settings creation have follow-ups.
+- The updater's health wait has no time limit. Its restart poll has an edge case when the game is already open.
+- Minor performance and OAuth refresh follow-ups remain.
 
-The implemented installer accepts ZIP archives only. It rejects missing `About/About.json`, duplicate mod IDs, reserved folder names, unsafe archive paths, and unwritable mod folders.
+## Legacy compatibility
 
-## Mod compatibility
+These cases were identified in review. The changelog reported no occurrence in a public mod.
 
-Mods built for SMM 1.2.2 or the old 1.3 beta may need a 2.0 rebuild. Do not treat a mod as save-safe because the manager can discover it. Follow the [modder migration guide](For_Modders_2.0_API_Migration.md) and test with a disposable save.
+- A 1.2.2 mod that mentions a removed API type only in a patch attribute can pass the compatibility check, then fail to patch. The game logs the error and continues.
+- The Manager can show a truncated DLL as compatible. The game still blocks it.
+- Family Expansion replacement trusts a matching mod ID. An interrupted replacement can leave the mod disabled.
+- Deep Expansion reads hand-edited recipe entries after the list's declared size.
 
-## Scenario editor
-
-`ShelteredScenarioEditor.dll` is an optional preview component. The `ShelteredScenarioEditor.Enabled` manager option defaults off. Installed custom scenario browsing and playback remain available when the editor is disabled or absent.
+No Way Out and Four Person Expeditions both change party size. Enable one of them. For other legacy mods, check the status in the Manager and follow the [upgrade checklist](SMM_2.0_Migration.md).
 
 ## Report a problem
 
-Include:
-
-- the storefront and game executable path;
-- the SMM version;
-- the mod list and load order;
-- the save type and slot;
-- whether `ShelteredScenarioEditor.dll` is present and enabled;
-- reproduction steps;
-- `SMM\mod_manager.log`.
+Include the SMM version, storefront, mod list and load order, save type and slot, steps to reproduce, and `SMM/mod_manager.log`.

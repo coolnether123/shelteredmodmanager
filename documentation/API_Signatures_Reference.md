@@ -17,7 +17,7 @@ tools\verify-shelteredapi-public-surface.cmd
 | --- | --- | --- |
 | Plugin lifecycle, logging, settings, persistence, input contracts, actors, Harmony, random streams, or background work | `ModAPI.dll` | [Core ModAPI basics](ModAPI_Developer_Guide.md) |
 | Sheltered content, saves, events, UI, characters, scenarios, maps, or queues | `ShelteredAPI.dll` and `ModAPI.dll` | [ShelteredAPI guide](ShelteredAPI_Guide.md) |
-| A vanilla type such as `FamilyMember`, `ItemManager.ItemType`, or `ScenarioDef` | `Assembly-CSharp.dll`, plus the API assemblies used by the mod | [Assembly boundary](README.md#assembly-boundary-canonical) |
+| A vanilla type such as `FamilyMember`, `ItemManager.ItemType`, or `ScenarioDef` | `Assembly-CSharp.dll`, plus the API assemblies used by the mod | [Assembly boundary](README.md#assembly-boundary) |
 | Harmony patches | `0Harmony.dll` and `ModAPI.dll` | [Harmony patch guide](how%20to%20develop%20a%20patch%20with%20harmony.md) |
 
 ## ModAPI namespaces
@@ -61,7 +61,11 @@ Implement `IModPlugin.Initialize(IPluginContext)` and `IModPlugin.Start(IPluginC
 
 ## Persistence and Sheltered saves
 
-Use `IPluginContext.SaveSystem` for ordinary mod-owned data in the active save. Use `ShelteredSaves` only to inspect or operate on Sheltered slots and descriptors. See [Settings and persistence](SETTINGS.md).
+Use `IPluginContext.SaveSystem` for mod-owned data in the active save. `SaveSystemExtensions.RegisterModData<T>` creates and registers a default object. `ISaveSystem.RegisterModData<T>` accepts an existing object and an optional migration callback. Use `ShelteredSaves` to inspect or operate on Sheltered slots and descriptors. See [Settings and persistence](SETTINGS.md).
+
+## Harmony patch registration
+
+`PatchRegistry.ApplyAssembly` accepts a Harmony instance and the assembly containing your patch classes. Pass `PatchRegistryOptions` as a third argument when you need explicit registry options. See the [Harmony patch guide](how%20to%20develop%20a%20patch%20with%20harmony.md).
 
 ## ModRandom deterministic streams (`ModAPI.Core`)
 
@@ -101,38 +105,14 @@ See [Shared mod hooks](Shared_Mod_Hooks_Guide.md) for composable speed, body acc
 
 All are additions in ShelteredAPI.dll. See the shared hook guide for ordering, lifetime and native-type limitations.
 
-```csharp
-// ShelteredAPI.Events.ShelteredEvents
-static event Action<CharacterDeathEventArgs> CharacterDied;
-static event Action<FamilyMember> CharacterFatalDamageStarting;
-static event Action<FamilyMember, bool> CharacterFatalDamage;
-static event Action<ObjectDegradingEventArgs> ObjectDegrading;
-static event Action<ExplorationManager> ExpeditionTick;
-static event Action<TradingPanel> TradeUpdated;
-static event Action<TradingPanel> TradeSelectionLabelsUpdated;
-static event Action<ExpeditionMainPanelNew> ExpeditionPanelShown;
-static event Action<ExpeditionMainPanelNew> ExpeditionPanelUpdated;
-static void RefreshTradingPanel(TradingPanel panel);
-// ShelteredAPI.Characters.ShelteredCharacters
-static bool TryGetBody(BaseCharacter character, out CharacterMesh mesh);
-static bool TrySetBody(FamilyMember member, string meshId, out string message);
-// ShelteredAPI.Characters.Models.AttributeModifier
-bool IsMultiplicative { get; set; } // default false
-float? MinimumResult { get; set; }
-// ShelteredAPI.Map.ShelteredMap
-static MapPolicyRegistrationResult RegisterMapSizePolicy(MapSizePolicy policy);
-// MapSizePolicy extends ExpeditionMapGenerationPolicy
-int? Width { get; set; }
-int? Height { get; set; }
-float TerrainMultiplier { get; set; } // default 1
-float ContentMultiplier { get; set; } // default 1
-Action<ExpeditionMap, Exception> GenerationFinished { get; set; }
-// MapGenerationPolicySnapshot additions, public getters, internal setters
-int? Width { get; }
-int? Height { get; }
-float TerrainMultiplier { get; }
-float ContentMultiplier { get; }
-```
+| Owner | Members |
+| --- | --- |
+| `ShelteredEvents` | `CharacterDied`, `CharacterFatalDamageStarting`, `CharacterFatalDamage`, `ObjectDegrading`, `ExpeditionTick`, `TradeUpdated`, `TradeSelectionLabelsUpdated`, `ExpeditionPanelShown`, `ExpeditionPanelUpdated`, `RefreshTradingPanel` |
+| `ShelteredCharacters` | `TryGetBody`, `TrySetBody` |
+| `AttributeModifier` | `IsMultiplicative`, `MinimumResult` |
+| `ShelteredMap` | `RegisterMapSizePolicy` |
+| `MapSizePolicy` | `Width`, `Height`, `TerrainMultiplier`, `ContentMultiplier`, `GenerationFinished` |
+| `MapGenerationPolicySnapshot` | Read-only `Width`, `Height`, `TerrainMultiplier`, `ContentMultiplier` |
 
 `CharacterDeathEventArgs` has public getters and internal setters for `BaseCharacter Victim`, `BaseCharacter Killer`, `EncounterCharacter EncounterVictim`, `EncounterCharacter EncounterKiller`, `BaseCharacter.DamageType Cause`, `ItemDefinition_Combat.DamageTypeEnum EncounterDamageType`, `string Details`, and `string Context`.
 

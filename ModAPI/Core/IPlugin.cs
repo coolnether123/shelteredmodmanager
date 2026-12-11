@@ -148,6 +148,24 @@ namespace ModAPI.Core
         void RegisterModData<T>(string key, T data, Action<T> migrationCallback = null) where T : class;
     }
 
+    /// <summary>Convenience methods for registering mod-owned save state.</summary>
+    public static class SaveSystemExtensions
+    {
+        /// <summary>Creates and registers a default state object during plugin initialization.</summary>
+        /// <typeparam name="T">State class whose public instance fields are persisted.</typeparam>
+        /// <param name="saveSystem">The save system from the owning plugin context.</param>
+        /// <param name="key">Stable key unique within the mod.</param>
+        /// <returns>The object that the save system updates in place when a save loads.</returns>
+        public static T RegisterModData<T>(this ISaveSystem saveSystem, string key) where T : class, new()
+        {
+            if (saveSystem == null) throw new ArgumentNullException("saveSystem");
+
+            T data = new T();
+            saveSystem.RegisterModData(key, data);
+            return data;
+        }
+    }
+
     /// <summary>
     /// Plugin-scoped logger abstraction.
     /// Use this instead of direct <see cref="MMLog"/> calls when the message belongs to a specific mod.

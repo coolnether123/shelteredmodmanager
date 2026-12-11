@@ -29,26 +29,16 @@ using System.Reflection.Emit;
 using HarmonyLib;
 using ModAPI.Harmony;
 
-[PatchPolicy(
-    PatchDomain.World,
-    "Example transpiler",
-    TargetBehavior = "Replace SomeType.OldCall with MyHooks.NewCall.",
-    FailureMode = "The original call remains active.",
-    RollbackStrategy = "Disable the owning mod or feature.",
-    StartupTiming = PatchStartupTiming.GameplayDeferred)]
-[HarmonyPatch(typeof(SomeType), "TargetMethod")]
-public static class TargetMethod_Patch
+public static class PlannerTranspiler
 {
-    [HarmonyTranspiler]
-    public static IEnumerable<CodeInstruction> Transpiler(
-        IEnumerable<CodeInstruction> instructions,
-        MethodBase original,
-        ILGenerator il)
+    public static IEnumerable<CodeInstruction> ReplaceCall(
+        IEnumerable<CodeInstruction> instructions, MethodBase original, ILGenerator il,
+        MethodInfo oldCall, MethodInfo replacement)
     {
         return FluentTranspiler.For(instructions, original, il)
-            .FindCall(typeof(SomeType), "OldCall", SearchMode.Start)
-            .ReplaceWithCall(typeof(MyHooks), "NewCall")
-            .Build();
+            .MatchCall(oldCall)
+            .ReplaceWithCall(replacement)
+            .Build(strict: true, validateStack: true);
     }
 }
 ```
@@ -78,11 +68,7 @@ Use the strongest anchor available:
 
 Typical pattern:
 
-```csharp
-var t = FluentTranspiler.For(instructions, original)
-    .FindCall(typeof(A), "First", SearchMode.Start)
-    .FindCall(typeof(A), "Second", SearchMode.Next);
-```
+Search in order by matching the first call with `SearchMode.Start` and the second with `SearchMode.Next`.
 
 ## 4. Edit APIs
 
@@ -101,13 +87,7 @@ Common calls:
 
 Intent helpers reduce opcode choreography:
 
-```csharp
-t.ForCall(typeof(GameModeManager), "OnDayPassed").ReplaceWith(typeof(Hooks), "OnDayPassedHook");
-t.ForCall(typeof(GameModeManager), "OnDayPassed").ReplaceAllWith(typeof(Hooks), "OnDayPassedHook");
-t.ChangeConstant(1.0f, 1.5f);
-t.ChangeConstantAll(5, 10);
-t.RemoveCall(typeof(Analytics), "TrackEvent");
-```
+Use `ForCall(...).ReplaceWith(...)` for one call site or `ForCall(...).ReplaceAllWith(...)` for every matching site. Use `ChangeConstant` or `ChangeConstantAll` for numeric operands and `RemoveCall` for call removal.
 
 Use them when an intent helper can express the change. `ReplaceWith` reports an ambiguous match instead of silently taking the first call. `RedirectCall`, `RedirectCallAll`, and `ReplaceAllCalls` still compile but are obsolete.
 

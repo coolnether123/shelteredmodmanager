@@ -1,30 +1,10 @@
-# SMM 2.0 migration
+# Upgrade to SMM 2.0
 
-Sheltered Mod Manager 2.0 can run some 1.x mods in compatibility mode. Open each mod’s details in the Manager to see whether it passes the check.
+1. Back up your saves and keep a copy of your old SMM and mod folders. The Manager also backs up saves on the first 2.0 launch. You can restore that backup from Settings.
+2. For 1.2.2, use the full 2.0 package for your storefront. For 2.0.0-rc.6, follow the [one-time RC6 upgrade](Release_2.0.md#upgrade-from-rc6) to carry over Manager settings and pending Nexus links. For later 2.0 installs, use the Manager's update flow.
+3. Update your mods to their 2.0 versions where available. Open each legacy mod's details in the Manager to check its compatibility status.
+4. Test a copy of the save with the mods it needs. Read the save verification dialog, then save and reload before switching your main playthrough.
 
-Mod authors rebuilding packages should use [For Modders: 2.0 API Migration](For_Modders_2.0_API_Migration.md) and the canonical [ModAPI/ShelteredAPI assembly boundary](README.md#assembly-boundary-canonical). This page is the player upgrade checklist.
+A legacy mod that passes the API check can run in compatibility mode. Two compatible mods can still conflict in game. For example, use either No Way Out or Four Person Expeditions because both change party size. If a required mod is blocked and has no update, keep that playthrough on its previous setup.
 
-## For players
-
-- Back up saves before switching to SMM 2.0.
-- Use 2.0 versions of mods when they are available.
-- Read the compatibility status in the mod details panel before enabling a mod.
-- Read the save verification dialog before loading old saves.
-
-Update older mods when a 2.0 version is available. If a mod your save needs is blocked and has no update, keep using your 1.2.2 setup for that save. Test compatible legacy mods on a copy of the save before opening the original.
-
-## Upgrade checklist
-
-1. Install SMM 2.0 into a clean Sheltered test install.
-2. Launch once with no mods enabled.
-3. Add updated and compatible legacy mods one at a time.
-4. Launch after each mod and check `SMM\mod_manager.log`.
-5. Enable the full public mod set and test a new survival save.
-6. Open old saves and confirm warnings are clear before loading.
-7. Keep the old SMM and mod package available until you have verified the saves you want to keep.
-
-## Compatibility mode
-
-**Built for SMM 1.2.2 — running in compatibility mode** means the types, members and interface implementations the mod needs are compatible with ModAPI 2.0. Test the mod’s features and save and reload on a copied slot. The compatibility check covers API signatures. Mods can still interfere with one another in the game.
-
-**Built for SMM 1.2.2 — needs a 2.0 update** means the game blocks the mod. This also applies to mods that use ShelteredAPI 0.x. The game writes the first unresolved reference to `SMM\mod_manager.log`.
+See [known issues](Known_Issues.md) and the [modder migration guide](For_Modders_2.0_API_Migration.md).

@@ -1,6 +1,6 @@
 # ModAPI and ShelteredAPI boundary
 
-This reference records the completed 2.0 assembly split. Mod authors should use the [assembly boundary](README.md#assembly-boundary-canonical) to choose references.
+This reference records the completed 2.0 assembly split. Mod authors should use the [assembly boundary](../README.md#assembly-boundary) to choose references.
 
 ## Ownership rule
 
@@ -84,4 +84,4 @@ The verifier rejects:
 - Sheltered managers, panels, game types, NGUI widgets, and `ShelteredAPI` symbols under `ModAPI`;
 - Sheltered-specific filenames or namespaces under `ModAPI`.
 
-The expected baseline is empty. [`ModAPI_Boundary_Baseline.tsv`](ModAPI_Boundary_Baseline.tsv) exists only for an explicitly reviewed engine-level exception. Do not add a baseline row to hide Sheltered behavior in `ModAPI`.
+The expected baseline is empty. [`ModAPI_Boundary_Baseline.tsv`](../ModAPI_Boundary_Baseline.tsv) exists only for an explicitly reviewed engine-level exception. Do not add a baseline row to hide Sheltered behavior in `ModAPI`.

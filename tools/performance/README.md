@@ -252,7 +252,7 @@ one install.
 ## Offline contracts
 
 For categorical Nexus state and synthetic native capture checks, see
-[`Release_Readiness_Checks.md`](../../documentation/Release_Readiness_Checks.md).
+[`Release_Readiness_Checks.md`](../../documentation/internal/Release_Readiness_Checks.md).
 
 Run without launching Sheltered:
 

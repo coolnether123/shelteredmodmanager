@@ -2,7 +2,7 @@
 
 This guide covers the supported path for mod-owned panels and object-linked item flows. Use these APIs when a mod needs a fridge, container, cooking UI, quest inventory, event inventory, or any workflow where cloning vanilla NGUI would otherwise be required.
 
-See the [API reference](API_Signatures_Reference.md) and [assembly boundary](README.md#assembly-boundary-canonical).
+See the [API reference](API_Signatures_Reference.md) and [assembly boundary](README.md#assembly-boundary).
 
 > Dev/API-preview warning: runtime UI stores and cooking stations are preview APIs. Names and behavior may change before SMM 2.0 is declared stable.
 
@@ -38,11 +38,24 @@ Fridge-like custom storage has two models:
 Prefer the runtime panel APIs below for mod-owned UI. If an integration must augment an existing Sheltered panel, use `ShelteredAPI.UI.ShelteredUI` for focused template reuse and cleanup:
 
 ```csharp
-UICloneResult row = ShelteredUI.CloneElement(template, parent);
-if (row.Success)
+using ShelteredAPI.UI;
+using ShelteredAPI.UI.Runtime;
+using ShelteredAPI.Storage;
+using ShelteredAPI.Content;
+using UnityEngine;
+using System;
+
+public static class Example
 {
-    UIButton remove = row.Clone.GetComponent<UIButton>();
-    ShelteredUI.BindButtonClick(remove, item, selected => Remove(selected), UIButtonBindingMode.Replace);
+    public static void BindRemove<T>(GameObject template, Transform parent, T item, Action<T> removeItem)
+    {
+        UICloneResult row = ShelteredUI.CloneElement(template, parent);
+        if (row.Success)
+        {
+            UIButton remove = row.Clone.GetComponent<UIButton>();
+            ShelteredUI.BindButtonClick(remove, item, removeItem, UIButtonBindingMode.Replace);
+        }
+    }
 }
 ```
 
@@ -53,27 +66,51 @@ if (row.Success)
 Every runtime container or crafting panel can accept `RuntimePanelOptions`.
 
 ```csharp
-var panelOptions = new RuntimePanelOptions
+using ShelteredAPI.UI;
+using ShelteredAPI.UI.Runtime;
+using ShelteredAPI.Storage;
+using ShelteredAPI.Content;
+using UnityEngine;
+using System.Reflection;
+
+public static class Example
 {
-    Width = 700,
-    Height = 540,
-    HeaderIcon = ShelteredContent.AdvancedAssets.LoadSprite(
-        typeof(MyPlugin).Assembly,
-        "Assets/Icons/fridge.png"),
-    ShowHeaderIcon = true,
-    Subtitle = "Shared cold storage",
-    Style = new RuntimePanelStyle
+    public static RuntimePanelOptions MakeOptions(Assembly assembly)
     {
-        HeaderColor = new Color(0.10f, 0.16f, 0.18f, 1f),
-        ButtonColor = new Color(0.18f, 0.24f, 0.26f, 1f)
+        return new RuntimePanelOptions
+        {
+            Width = 700,
+            Height = 540,
+            HeaderIcon = ShelteredContent.AdvancedAssets.LoadSprite(
+                assembly,
+                "Assets/Icons/fridge.png"),
+            ShowHeaderIcon = true,
+            Subtitle = "Shared cold storage",
+            Style = new RuntimePanelStyle
+            {
+                HeaderColor = new Color(0.10f, 0.16f, 0.18f, 1f),
+                ButtonColor = new Color(0.18f, 0.24f, 0.26f, 1f)
+            }
+        };
     }
-};
+}
 ```
 
 For a lightweight text icon, opt in without loading a sprite:
 
 ```csharp
-new RuntimePanelOptions { HeaderIconText = "Cook", ShowHeaderIcon = true }
+using ShelteredAPI.UI;
+using ShelteredAPI.UI.Runtime;
+using ShelteredAPI.Storage;
+using ShelteredAPI.Content;
+
+public static class Example
+{
+    public static RuntimePanelOptions MakeOptions()
+    {
+        return new RuntimePanelOptions { HeaderIconText = "Cook", ShowHeaderIcon = true };
+    }
+}
 ```
 
 Unset values use ShelteredAPI defaults.
@@ -83,14 +120,25 @@ Unset values use ShelteredAPI defaults.
 Use `ShelteredStores.ForMod(...)` for arbitrary stored contents. This is the right model for a custom fridge that can hold cooked meat, vegetables, quest items, or any other mod item.
 
 ```csharp
-IItemStore fridge = ShelteredStores.ForMod(
-    ownerId: "com.example.cooking",
-    storeId: "kitchen.fridge",
-    displayName: "Fridge",
-    capacity: 24);
+using ShelteredAPI.UI;
+using ShelteredAPI.UI.Runtime;
+using ShelteredAPI.Storage;
+using ShelteredAPI.Content;
 
-fridge.Add(VanillaItems.Meat, 3);
-fridge.Add("com.example.cooked_meat", 1);
+public static class Example
+{
+    public static void CreateFridge()
+    {
+        IItemStore fridge = ShelteredStores.ForMod(
+            ownerId: "com.example.cooking",
+            storeId: "kitchen.fridge",
+            displayName: "Fridge",
+            capacity: 24);
+
+        fridge.Add(VanillaItems.Meat, 3);
+        fridge.Add("com.example.cooked_meat", 1);
+    }
+}
 ```
 
 Mod stores are persisted by ShelteredAPI. Capacity is item-count based; use `0` for unlimited.
@@ -100,22 +148,44 @@ Mod stores also implement the optional `IReservableItemStore` interface. Reserva
 For stores attached to world objects, prefer `ForObject(...)`. It keys the store by the clicked object's stable `objectId`, so the fridge UI and the stove can both resolve the same backing store without putting custom items into `Obj_Freezer`.
 
 ```csharp
-IItemStore fridge = ShelteredStores.ForObject(
-    ownerId: "com.example.cooking",
-    targetObject: context.TargetObject,
-    displayName: "Fridge",
-    capacity: 24);
+using ShelteredAPI.UI;
+using ShelteredAPI.UI.Runtime;
+using ShelteredAPI.Storage;
+using ShelteredAPI.Content;
+
+public static class Example
+{
+    public static IItemStore GetFridge(Obj_Base targetObject)
+    {
+        return ShelteredStores.ForObject(
+            ownerId: "com.example.cooking",
+            targetObject: targetObject,
+            displayName: "Fridge",
+            capacity: 24);
+    }
+}
 ```
 
 From another object, such as a stove, use `FindNearestObjectStore(...)` to link to the nearest fridge-style store:
 
 ```csharp
-IItemStore nearestFridge = ShelteredStores.FindNearestObjectStore(
-    ownerId: "com.example.cooking",
-    objectType: ObjectManager.ObjectType.Freezer,
-    position: stove.transform.position,
-    displayName: "Fridge",
-    capacity: 24);
+using ShelteredAPI.UI;
+using ShelteredAPI.UI.Runtime;
+using ShelteredAPI.Storage;
+using ShelteredAPI.Content;
+
+public static class Example
+{
+    public static IItemStore GetNearestFridge(Obj_Base stove)
+    {
+        return ShelteredStores.FindNearestObjectStore(
+            ownerId: "com.example.cooking",
+            objectType: ObjectManager.ObjectType.Freezer,
+            position: stove.transform.position,
+            displayName: "Fridge",
+            capacity: 24);
+    }
+}
 ```
 
 ## Vanilla store adapters
@@ -123,8 +193,19 @@ IItemStore nearestFridge = ShelteredStores.FindNearestObjectStore(
 ShelteredAPI also exposes adapters for real vanilla stores:
 
 ```csharp
-IItemStore inventory = ShelteredStores.ForInventory();
-IItemStore nearestFreezer = ShelteredStores.FindNearestFreezer(stove.transform.position);
+using ShelteredAPI.UI;
+using ShelteredAPI.UI.Runtime;
+using ShelteredAPI.Storage;
+using ShelteredAPI.Content;
+
+public static class Example
+{
+    public static void FindStores(Obj_Base stove)
+    {
+        IItemStore inventory = ShelteredStores.ForInventory();
+        IItemStore nearestFreezer = ShelteredStores.FindNearestFreezer(stove.transform.position);
+    }
+}
 ```
 
 Vanilla `Obj_Freezer` supports only `Meat` and `DesperateMeat`. The freezer adapter preserves that rule. Use a mod-owned store for a fridge with arbitrary item IDs.
@@ -136,18 +217,29 @@ Use `ShelteredCharacterItems` when a mod needs to tag existing stored items as a
 Character identity is actor-backed. The `FamilyMember` overloads are convenience helpers that resolve `ShelteredActors.FamilyMemberActorId(member.GetId())`; assignment records persist the resulting `ActorId`. Use the `ActorId` overloads when your code already works from the actor system.
 
 ```csharp
-FamilyMember survivor = InteractionManager.Instance.GetSelectedFamilyMember();
-IItemStore inventory = ShelteredStores.ForInventory();
+using ShelteredAPI.UI;
+using ShelteredAPI.UI.Runtime;
+using ShelteredAPI.Storage;
+using ShelteredAPI.Content;
+using ModAPI.Actors;
 
-CharacterItemAssignment meds = ShelteredCharacterItems.Assign(
-    member: survivor,
-    source: inventory,
-    itemId: "AntiRad",
-    quantity: 2,
-    kind: CharacterItemAssignmentKind.Assigned,
-    slot: CharacterItemSlot.Medicine);
+public static class Example
+{
+    public static void AssignMedicine(FamilyMember survivor)
+    {
+        IItemStore inventory = ShelteredStores.ForInventory();
 
-ActorId actorId = meds.ActorId;
+        CharacterItemAssignment meds = ShelteredCharacterItems.Assign(
+            member: survivor,
+            source: inventory,
+            itemId: "AntiRad",
+            quantity: 2,
+            kind: CharacterItemAssignmentKind.Assigned,
+            slot: CharacterItemSlot.Medicine);
+
+        ActorId actorId = meds.ActorId;
+    }
+}
 ```
 
 The item count remains backed by `inventory`. `Assign(...)` validates that the source store currently has enough unassigned quantity. If the source also implements `IReservableItemStore`, assignment checks respect its available count so queued reservations are not treated as free stock.
@@ -157,11 +249,24 @@ Use `CharacterItemAssignmentKind.Reserved` when the assignment should hold stock
 Query or release the metadata without mutating storage:
 
 ```csharp
-IList<CharacterItemAssignment> all = ShelteredCharacterItems.GetAssignments(actorId);
-IList<CharacterItemAssignment> available = ShelteredCharacterItems.GetAvailableAssignments(actorId);
-int assignedMeds = ShelteredCharacterItems.GetAssignedCount(actorId, "AntiRad");
+using ShelteredAPI.UI;
+using ShelteredAPI.UI.Runtime;
+using ShelteredAPI.Storage;
+using ShelteredAPI.Content;
+using ModAPI.Actors;
+using System.Collections.Generic;
 
-ShelteredCharacterItems.Unassign(meds.AssignmentId);
+public static class Example
+{
+    public static void ReadAndUnassign(ActorId actorId, CharacterItemAssignment meds)
+    {
+        IList<CharacterItemAssignment> all = ShelteredCharacterItems.GetAssignments(actorId);
+        IList<CharacterItemAssignment> available = ShelteredCharacterItems.GetAvailableAssignments(actorId);
+        int assignedMeds = ShelteredCharacterItems.GetAssignedCount(actorId, "AntiRad");
+
+        ShelteredCharacterItems.Unassign(meds.AssignmentId);
+    }
+}
 ```
 
 Assignment metadata persists with ShelteredAPI save data. `Unassign(...)`, `ReleaseAssignmentsForActor(...)`, and `ReleaseAssignmentsForMember(...)` remove assignment records and cancel assignment-owned reservations; they do not remove items from the backing store. Use this for "reserved for Alice", "carried by Bob", "equipped in main hand", or quest/medical/food classifications, while keeping global shelter storage as the source of truth.
@@ -173,12 +278,23 @@ Container category filters use vanilla item categories. A `Food` filter also inc
 Create a container panel from any `IItemStore`:
 
 ```csharp
-RuntimeUiHandle handle = ShelteredRuntimeUI.OpenContainer(
-    ShelteredStores.CreateContainerRequest(
-        store: fridge,
-        ownerId: "com.example.cooking",
-        panelId: "com.example.cooking.fridge.panel",
-        title: "Fridge"));
+using ShelteredAPI.UI;
+using ShelteredAPI.UI.Runtime;
+using ShelteredAPI.Storage;
+using ShelteredAPI.Content;
+
+public static class Example
+{
+    public static RuntimeUiHandle OpenFridge(IItemStore fridge)
+    {
+        return ShelteredRuntimeUI.OpenContainer(
+            ShelteredStores.CreateContainerRequest(
+                store: fridge,
+                ownerId: "com.example.cooking",
+                panelId: "com.example.cooking.fridge.panel",
+                title: "Fridge"));
+    }
+}
 ```
 
 The default helper wires the row transfer button between the container and shelter inventory. Use the overload that accepts a `transferStore` when the other side should be something else, or build `ContainerUiRequest` directly when you need custom buttons like "Deposit All" or quest-specific actions.
@@ -196,106 +312,151 @@ This pattern uses a vanilla freezer/fridge object as the world anchor, but store
 1. Find the nearest freezer/fridge object from the stove:
 
 ```csharp
-Obj_Base fridgeObject = ShelteredStores.FindNearestObject(
-    ObjectManager.ObjectType.Freezer,
-    stove.transform.position);
+using ShelteredAPI.UI;
+using ShelteredAPI.UI.Runtime;
+using ShelteredAPI.Storage;
+using ShelteredAPI.Content;
+
+public static class Example
+{
+    public static Obj_Base FindFridge(Obj_Base stove)
+    {
+        return ShelteredStores.FindNearestObject(
+            ObjectManager.ObjectType.Freezer,
+            stove.transform.position);
+    }
+}
 ```
 
 2. Create or resolve the object-attached store:
 
 ```csharp
-IItemStore fridgeStore = fridgeObject != null
-    ? ShelteredStores.ForObject(
-        ownerId: "com.example.cooking",
-        targetObject: fridgeObject,
-        displayName: "Fridge Storage",
-        capacity: 24)
-    : null;
+using ShelteredAPI.UI;
+using ShelteredAPI.UI.Runtime;
+using ShelteredAPI.Storage;
+using ShelteredAPI.Content;
+
+public static class Example
+{
+    public static IItemStore GetStore(Obj_Base fridgeObject)
+    {
+        return fridgeObject != null
+            ? ShelteredStores.ForObject(
+                ownerId: "com.example.cooking",
+                targetObject: fridgeObject,
+                displayName: "Fridge Storage",
+                capacity: 24)
+            : null;
+    }
+}
 ```
 
 3. Open a container UI for that store when the fridge object is clicked:
 
 ```csharp
-ShelteredRuntimeUI.RegisterObjectPanel(new ObjectPanelRegistration
-{
-    ObjectType = ObjectManager.ObjectType.Freezer,
-    InteractionId = "com.example.cooking.open_fridge_storage",
-    InteractionText = "Open Fridge Storage",
-    Open = context =>
-    {
-        IItemStore store = ShelteredStores.ForObject(
-            ownerId: "com.example.cooking",
-            targetObject: context.TargetObject,
-            displayName: "Fridge Storage",
-            capacity: 24);
+using ShelteredAPI.UI;
+using ShelteredAPI.UI.Runtime;
+using ShelteredAPI.Storage;
+using ShelteredAPI.Content;
 
-        return ShelteredRuntimeUI.OpenContainer(
-            ShelteredStores.CreateContainerRequest(
-                store: store,
-                ownerId: "com.example.cooking",
-                panelId: "com.example.cooking.fridge." + context.TargetObject.objectId,
-                title: "Fridge Storage"));
+public static class Example
+{
+    public static void RegisterFridgePanel()
+    {
+        ShelteredRuntimeUI.RegisterObjectPanel(new ObjectPanelRegistration
+        {
+            ObjectType = ObjectManager.ObjectType.Freezer,
+            InteractionId = "com.example.cooking.open_fridge_storage",
+            InteractionText = "Open Fridge Storage",
+            Open = context =>
+            {
+                IItemStore store = ShelteredStores.ForObject(
+                    ownerId: "com.example.cooking",
+                    targetObject: context.TargetObject,
+                    displayName: "Fridge Storage",
+                    capacity: 24);
+
+                return ShelteredRuntimeUI.OpenContainer(
+                    ShelteredStores.CreateContainerRequest(
+                        store: store,
+                        ownerId: "com.example.cooking",
+                        panelId: "com.example.cooking.fridge." + context.TargetObject.objectId,
+                        title: "Fridge Storage"));
+            }
+        });
     }
-});
+}
 ```
 
 4. Register the stove as a cooking station. The ingredient store is the nearest object-attached fridge store; the output store is global shelter inventory:
 
 ```csharp
-ShelteredCooking.RegisterStation(new CookingStationRegistration
+using ShelteredAPI.UI;
+using ShelteredAPI.UI.Runtime;
+using ShelteredAPI.Storage;
+using ShelteredAPI.Content;
+using ShelteredAPI.Workstations;
+
+public static class Example
 {
-    OwnerId = "com.example.cooking",
-    ObjectType = ObjectManager.ObjectType.Stove,
-    InteractionId = "com.example.cooking.stove.cook",
-    InteractionText = "Cook",
-    Title = "Stove",
-
-    CanOpen = context =>
-        ShelteredStores.FindNearestObject(
-            ObjectManager.ObjectType.Freezer,
-            context.TargetObject.transform.position) != null,
-
-    IngredientStore = context =>
-        ShelteredStores.FindNearestObjectStore(
-            ownerId: "com.example.cooking",
-            objectType: ObjectManager.ObjectType.Freezer,
-            position: context.TargetObject.transform.position,
-            displayName: "Fridge Storage",
-            capacity: 24),
-
-    OutputStore = context => ShelteredStores.ForInventory(),
-
-    JobOptions = new CookingStationJobOptions
+    public static void RegisterStove()
     {
-        JobType = "cook_food",
-        AnimationTrigger = "Rummage",
-        DurationSeconds = 3f,
-        ClosePanelOnQueue = true
-    },
-
-    Recipes = new[]
-    {
-        new CookingStationRecipe
+        ShelteredCooking.RegisterStation(new CookingStationRegistration
         {
-            RecipeId = "com.example.cooking.meat_to_ration",
-            DisplayName = "Cook Ration",
-            Subtitle = "Meat x1 -> Ration x1",
-            OutputItemId = VanillaItems.Ration,
-            OutputCount = 1,
-            Ingredients = new[]
+            OwnerId = "com.example.cooking",
+            ObjectType = ObjectManager.ObjectType.Stove,
+            InteractionId = "com.example.cooking.stove.cook",
+            InteractionText = "Cook",
+            Title = "Stove",
+
+            CanOpen = context =>
+                ShelteredStores.FindNearestObject(
+                    ObjectManager.ObjectType.Freezer,
+                    context.TargetObject.transform.position) != null,
+
+            IngredientStore = context =>
+                ShelteredStores.FindNearestObjectStore(
+                    ownerId: "com.example.cooking",
+                    objectType: ObjectManager.ObjectType.Freezer,
+                    position: context.TargetObject.transform.position,
+                    displayName: "Fridge Storage",
+                    capacity: 24),
+
+            OutputStore = context => ShelteredStores.ForInventory(),
+
+            JobOptions = new CookingStationJobOptions
             {
-                new RecipeIngredient
+                JobType = "cook_food",
+                AnimationTrigger = "Rummage",
+                DurationSeconds = 3f,
+                ClosePanelOnQueue = true
+            },
+
+            Recipes = new[]
+            {
+                new CookingStationRecipe
                 {
-                    ItemId = VanillaItems.Meat,
-                    Count = 1
+                    RecipeId = "com.example.cooking.meat_to_ration",
+                    DisplayName = "Cook Ration",
+                    Subtitle = "Meat x1 -> Ration x1",
+                    OutputItemId = VanillaItems.Ration,
+                    OutputCount = 1,
+                    Ingredients = new[]
+                    {
+                        new RecipeIngredient
+                        {
+                            ItemId = VanillaItems.Meat,
+                            Count = 1
+                        }
+                    }
                 }
             }
-        }
+        });
     }
-});
+}
 ```
 
-With those options, pressing Cook queues a survivor job, plays the `Rummage` animation, waits `3f` seconds, then consumes meat from the fridge store and adds the ration to the global shelter inventory. `JobOptions.JobType` controls the interaction value stored in `Job.type`; it does not make the queued callback state restorable after a save and load. If the stove should open without a fridge, return an empty mod store and state why cooking is unavailable. Do not fall back to global inventory or write custom items into `Obj_Freezer`.
+With those options, pressing Cook queues a survivor job, plays the `Rummage` animation, waits `3f` seconds, then consumes meat from the fridge store and adds the ration to the global shelter inventory. `CookingStationJobOptions.JobType` controls the interaction value stored in `Job.type`; it does not make the queued callback state restorable after a save and load. If the stove should open without a fridge, return an empty mod store and state why cooking is unavailable. Do not fall back to global inventory or write custom items into `Obj_Freezer`.
 
 ## Cooking station options
 

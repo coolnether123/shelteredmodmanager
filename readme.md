@@ -69,11 +69,11 @@ SMM uses Unity Doorstop injection through `winhttp.dll` so it can load `SMM\Door
 
 ### Installing mods
 
-In Manager, open **Settings**, enable Nexus features and paste your [personal Nexus API key](https://www.nexusmods.com/users/myaccount?tab=api).
+In Manager, open **Settings**, enable Nexus features and paste your personal Nexus API key. In Nexus Mods, sign in and open **Site preferences**, then **API Access**, to find it. See the [Nexus Mods account settings guide](https://help.nexusmods.com/article/43-how-do-i-access-my-account-settings-and-preferences).
 Select **Save API key** to connect. Use **Clear key** to sign out.
 Premium members can download directly. Other members use **Mod Manager Download** when Manager opens the Nexus file page.
 
-1. Download Sheltered mods from [Nexus Mods](https://www.nexusmods.com/games/sheltered), or install them from the **Nexus** tab in `SMM\Manager.exe`.
+1. Download Sheltered mods from [Nexus Mods](https://www.nexusmods.com/sheltered/mods/top), or install them from the **Nexus** tab in `SMM\Manager.exe`.
 2. Drag the mod's zip file (or its folder) onto the **Mod manager** tab. SMM installs it and turns it on.
 3. To install by hand instead, unzip the mod into the `mods` folder so its `About` and `Assemblies` folders are inside one mod folder, then turn it on in the Mod manager.
 
@@ -231,7 +231,7 @@ The current loader scans every concrete `IModPlugin` implementation in the mod's
 
 ## For mod authors
 
-Start with the [Documentation Index](documentation/README.md) and its canonical [assembly boundary](documentation/README.md#assembly-boundary-canonical). The API is split between the neutral framework (`ModAPI.dll`) and the Sheltered integration layer (`ShelteredAPI.dll`).
+Start with the [Documentation Index](documentation/README.md) and its canonical [assembly boundary](documentation/README.md#assembly-boundary). The API is split between the neutral framework (`ModAPI.dll`) and the Sheltered integration layer (`ShelteredAPI.dll`).
 
 Available APIs include:
 
@@ -256,17 +256,17 @@ Available APIs include:
 ## Support and community
 
 - **Issues:** [GitHub Issues](https://github.com/coolnether123/shelteredmodmanager/issues)
-- **Sheltered Mods:** [Nexus Mods - Sheltered](https://www.nexusmods.com/games/sheltered)
+- **Sheltered Mods:** [Nexus Mods - Sheltered](https://www.nexusmods.com/sheltered/mods/top)
 - **Nexus Comments:** [Sheltered Mod Manager](https://www.nexusmods.com/sheltered/mods/1)
 
 ## Documentation
 
-Use [Documentation Index](documentation/README.md) for the ordered first-mod, advanced, API reference, and migration paths. This table covers common destinations.
+Use [Quickstart](documentation/Quickstart.md) to build your first plugin. The [documentation index](documentation/README.md) lists the guides and reference. This table covers common destinations.
 
 | Task | Start Here |
 |------|------------|
-| Make your first mod | [Start here: first mod](documentation/README.md#start-here-first-mod) |
-| Understand ModAPI/ShelteredAPI split | [Canonical Assembly Boundary](documentation/README.md#assembly-boundary-canonical) |
+| Make your first mod | [Quickstart](documentation/Quickstart.md) |
+| Understand ModAPI/ShelteredAPI split | [Canonical Assembly Boundary](documentation/README.md#assembly-boundary) |
 | Choose a Sheltered-specific facade | [When to Use ShelteredAPI](documentation/ShelteredAPI_Guide.md) |
 | Add items, recipes, loot, or assets | [ShelteredAPI Content Guide](documentation/ShelteredAPI_Content_Guide.md) |
 | Add settings or persisted mod data | [Settings and Persistence](documentation/SETTINGS.md) |
@@ -279,4 +279,5 @@ Use [Documentation Index](documentation/README.md) for the ordered first-mod, ad
 | Upgrade from older SMM | [SMM 2.0 Migration](documentation/SMM_2.0_Migration.md) |
 | Known issues | [Known Issues](documentation/Known_Issues.md) |
 | Modder migration | [For Modders: 2.0 API Migration](documentation/For_Modders_2.0_API_Migration.md) |
-| Nexus application review | [Nexus registration submission](documentation/Nexus_Registration_Submission.md) |
+
+See the [maintainer documentation](documentation/internal/README.md) for project internals and release procedures.

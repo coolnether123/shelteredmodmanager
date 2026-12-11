@@ -2,7 +2,7 @@
 
 This document summarizes loader and runtime architecture for maintainers. SMM 2.0 moved Sheltered-specific integrations from `ModAPI.dll` to `ShelteredAPI.dll`.
 
-Mod authors should use the canonical [assembly boundary](README.md#assembly-boundary-canonical) rather than treating this internal map as setup instructions. For exact public signatures, use [API Signatures Reference](API_Signatures_Reference.md).
+Mod authors should use the canonical [assembly boundary](../README.md#assembly-boundary) rather than treating this internal map as setup instructions. For exact public signatures, use [API Signatures Reference](../API_Signatures_Reference.md).
 
 ## Compatibility matrix
 
