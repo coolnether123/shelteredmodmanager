@@ -27,6 +27,7 @@ $sources = @(
     'Manager\Core\Services\SettingsService.cs',
     'Manager\Core\Services\NexusRequestCredential.cs',
     'Manager\Core\Services\NexusRequestHeaders.cs',
+    'Manager\Core\Services\NetworkSecurityConfig.cs',
     'Manager\Core\Services\NexusOAuthConfiguration.cs',
     'Manager\Core\Services\NexusOAuthProtocol.cs',
     'Manager\Core\Services\NexusLoopbackCallbackListener.cs',

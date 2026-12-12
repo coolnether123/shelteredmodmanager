@@ -401,6 +401,7 @@ namespace Manager.Core.Services
             const int maximumRedirects = 50;
             for (int redirects = 0; redirects <= maximumRedirects; redirects++)
             {
+                NetworkSecurityConfig.EnsureConfigured();
                 var request = (HttpWebRequest)WebRequest.Create(address);
                 request.UserAgent = AppVersionInfo.UserAgent;
                 request.AllowAutoRedirect = false;

@@ -430,36 +430,80 @@ namespace Manager
             if (string.IsNullOrEmpty(raw)) return null;
 
             raw = raw.Trim();
-            // (Coolnether123) Regex for 'id [op] [version]' format.
-            var match = Regex.Match(raw, @"^\s*([a-zA-Z0-9_.-]+)\s*(>=|<=|>|<|==|!=)?\s*([0-9.]+)?\s*$");
+            if (raw.Length == 0) return null;
 
-            if (!match.Success)
-            {
-                // Treat a dependency without a version operator as an ID-only constraint.
+            int i = 0;
+            int len = raw.Length;
+            int idStart = 0;
+            while (i < len && IsConstraintIdChar(raw[i]))
+                i++;
+            if (i == idStart)
                 return new ModConstraint(NormId(raw));
+
+            string id = NormId(raw.Substring(idStart, i - idStart));
+            while (i < len && char.IsWhiteSpace(raw[i]))
+                i++;
+
+            string op = string.Empty;
+            if (i < len)
+            {
+                char c = raw[i];
+                if (c == '>' || c == '<')
+                {
+                    if (i + 1 < len && raw[i + 1] == '=')
+                    {
+                        op = raw.Substring(i, 2);
+                        i += 2;
+                    }
+                    else
+                    {
+                        op = raw.Substring(i, 1);
+                        i += 1;
+                    }
+                }
+                else if ((c == '=' || c == '!') && i + 1 < len && raw[i + 1] == '=')
+                {
+                    op = raw.Substring(i, 2);
+                    i += 2;
+                }
             }
 
-            var id = NormId(match.Groups[1].Value);
-            var op = match.Groups[2].Value;
-            var versionStr = match.Groups[3].Value;
+            while (i < len && char.IsWhiteSpace(raw[i]))
+                i++;
+
+            int verStart = i;
+            while (i < len && ((raw[i] >= '0' && raw[i] <= '9') || raw[i] == '.'))
+                i++;
+            string versionStr = i > verStart ? raw.Substring(verStart, i - verStart) : string.Empty;
+
+            while (i < len && char.IsWhiteSpace(raw[i]))
+                i++;
+
+            if (i != len)
+                return new ModConstraint(NormId(raw));
 
             Version version = null;
             if (!string.IsNullOrEmpty(versionStr))
             {
-                try 
-                { 
-                    version = new Version(versionStr); 
+                try
+                {
+                    version = new Version(versionStr);
                 }
-                catch (Exception) {
+                catch (Exception)
+                {
                 }
             }
-            
+
             // Treat incomplete or unparsable version expressions as ID-only constraints.
-            if (!string.IsNullOrEmpty(op) && version == null || string.IsNullOrEmpty(op) && version != null) {
+            if ((!string.IsNullOrEmpty(op) && version == null) || (string.IsNullOrEmpty(op) && version != null))
                 return new ModConstraint(id);
-            }
-            
+
             return new ModConstraint(id, version, op);
+        }
+
+        private static bool IsConstraintIdChar(char c)
+        {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-';
         }
 
         // Holds the result of a topological sort.
@@ -489,15 +533,23 @@ namespace Manager
                 var u = heap[0];
                 heap.RemoveAt(0);
                 resultIds.Add(u);
-                foreach (var edge in adj[u].OrderBy(e => e.To, ModIdComparer)) // (Coolnether123) OrderBy helps keep sort stable
+                HashSet<Edge> edges = adj[u];
+                if (edges.Count > 0)
                 {
-                    indeg[edge.To]--;
-                    if (indeg[edge.To] == 0)
+                    List<Edge> ordered = new List<Edge>(edges);
+                    if (ordered.Count > 1)
+                        ordered.Sort(delegate(Edge a, Edge b) { return ModIdComparer.Compare(a.To, b.To); });
+                    for (int ei = 0; ei < ordered.Count; ei++)
                     {
-                        // (Coolnether123) Insert into sorted heap.
-                        int pos = heap.BinarySearch(edge.To, priorityComparer);
-                        if (pos < 0) pos = ~pos;
-                        heap.Insert(pos, edge.To);
+                        Edge edge = ordered[ei];
+                        indeg[edge.To]--;
+                        if (indeg[edge.To] == 0)
+                        {
+                            // (Coolnether123) Insert into sorted heap.
+                            int pos = heap.BinarySearch(edge.To, priorityComparer);
+                            if (pos < 0) pos = ~pos;
+                            heap.Insert(pos, edge.To);
+                        }
                     }
                 }
                 idx++;

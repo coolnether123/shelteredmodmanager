@@ -29,6 +29,12 @@ namespace Manager.Controls
         private bool _isToggle;
         private bool _hovered;
         private bool _pressed;
+        private string _cachedSizeText;
+        private Font _cachedSizeFont;
+        private Padding _cachedSizePadding;
+        private Size _cachedSizeMin;
+        private Size _cachedPreferredSize;
+        private bool _hasCachedPreferredSize;
 
         public ActionButton()
         {
@@ -101,11 +107,31 @@ namespace Manager.Controls
 
         public override Size GetPreferredSize(Size proposedSize)
         {
-            Size text = TextRenderer.MeasureText(Text ?? string.Empty, Font, Size.Empty,
+            string textValue = Text ?? string.Empty;
+            Font font = Font;
+            Padding pad = Padding;
+            Size min = MinimumSize;
+            if (_hasCachedPreferredSize &&
+                ReferenceEquals(_cachedSizeFont, font) &&
+                string.Equals(_cachedSizeText, textValue, StringComparison.Ordinal) &&
+                _cachedSizePadding == pad &&
+                _cachedSizeMin == min)
+            {
+                return _cachedPreferredSize;
+            }
+
+            Size text = TextRenderer.MeasureText(textValue, font, Size.Empty,
                 TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
-            int width = text.Width + Padding.Horizontal + 16;
+            int width = text.Width + pad.Horizontal + 16;
             int height = Math.Max(32, text.Height + 14);
-            return new Size(Math.Max(width, MinimumSize.Width), Math.Max(height, MinimumSize.Height));
+            Size result = new Size(Math.Max(width, min.Width), Math.Max(height, min.Height));
+            _cachedSizeText = textValue;
+            _cachedSizeFont = font;
+            _cachedSizePadding = pad;
+            _cachedSizeMin = min;
+            _cachedPreferredSize = result;
+            _hasCachedPreferredSize = true;
+            return result;
         }
 
         protected override void OnMouseEnter(EventArgs e)

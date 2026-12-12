@@ -63,7 +63,6 @@ namespace Manager
                     return;
                 }
 
-                ConfigureNetworkSecurity();
                 AppDomain.CurrentDomain.AssemblyResolve += CurrentDomain_AssemblyResolve;
 
                 // Global exception handlers for better crash diagnostics

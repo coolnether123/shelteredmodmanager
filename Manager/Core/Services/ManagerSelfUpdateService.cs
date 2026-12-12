@@ -318,6 +318,7 @@ namespace Manager.Core.Services
                     return false;
                 }
 
+                NetworkSecurityConfig.EnsureConfigured();
                 var request = (HttpWebRequest)WebRequest.Create(requestedUri);
                 request.Method = "GET";
                 request.Timeout = 30000;

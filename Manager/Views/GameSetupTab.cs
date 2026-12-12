@@ -63,9 +63,41 @@ namespace Manager.Views
         private Control _modsPathField;
         private Label _modsPathCaption;
         private bool _developerMode;
+        private bool _developerControlsCreated;
+        private readonly bool _initialGameValid;
+        private readonly List<BufferedLogEntry> _bufferedLogs = new List<BufferedLogEntry>();
+
+        private struct BufferedLogEntry
+        {
+            public DateTime TimestampUtc;
+            public string Message;
+        }
         private string _loaderDetail;
+        private FlowLayoutPanel _installFoldersRow;
 
         private ToolTip _toolTip;
+        private bool _tooltipsConfigured;
+
+        private ToolTip EnsureToolTip()
+        {
+            if (_toolTip == null)
+                _toolTip = new ToolTip { AutoPopDelay = 12000, InitialDelay = 400, ShowAlways = true };
+            return _toolTip;
+        }
+
+        internal void ConfigureTooltips()
+        {
+            if (_tooltipsConfigured)
+                return;
+            _tooltipsConfigured = true;
+            ToolTip tip = EnsureToolTip();
+            tip.SetToolTip(_detectButton, "Search the usual Steam, GOG, and Epic install folders");
+            tip.SetToolTip(_refreshSavesButton, "Read the save slots from the game folder again");
+            if (_developerMode && !string.IsNullOrEmpty(_loaderDetail))
+                tip.SetToolTip(_modsCountLabel, _loaderDetail);
+            if (_loadGameLogButton != null)
+                tip.SetToolTip(_loadGameLogButton, "Show SMM/mod_manager.log from the game folder");
+        }
 
         // State
         private AppSettings _settings;
@@ -88,8 +120,14 @@ namespace Manager.Views
         public event EventHandler ViewGameLogRequested;
 
         public GameSetupTab()
+            : this(deferDeveloperControls: false, initialGameValid: false)
         {
-            InitializeComponent();
+        }
+
+        internal GameSetupTab(bool deferDeveloperControls, bool initialGameValid)
+        {
+            _initialGameValid = initialGameValid;
+            InitializeComponent(deferDeveloperControls);
             WireEvents();
         }
 
@@ -102,13 +140,19 @@ namespace Manager.Views
                     return;
                 _developerMode = value;
                 _root.SuspendLayout();
-                _gamePathField.Visible = value;
-                _modsPathField.Visible = value;
-                _modsPathCaption.Visible = value;
-                _activityCard.Visible = value;
                 if (value)
-                    ShowDeveloperPaths();
-                _toolTip.SetToolTip(_modsCountLabel, value ? _loaderDetail : null);
+                    EnsureDeveloperControls();
+                if (_developerControlsCreated)
+                {
+                    _gamePathField.Visible = value;
+                    _modsPathField.Visible = value;
+                    _modsPathCaption.Visible = value;
+                    _activityCard.Visible = value;
+                    if (value)
+                        ShowDeveloperPaths();
+                }
+                if (_toolTip != null || (value && !string.IsNullOrEmpty(_loaderDetail)))
+                    EnsureToolTip().SetToolTip(_modsCountLabel, value ? _loaderDetail : null);
                 _root.ResumeLayout(true);
             }
         }
@@ -119,20 +163,19 @@ namespace Manager.Views
             UpdateFromSettings();
         }
 
-        internal void InitializeForStartup(AppSettings settings)
+        internal void InitializeForStartup(AppSettings settings, List<SaveSlotInfo> prefetchedSaves = null, bool preparationComplete = false)
         {
             _settings = settings;
-            _launchPreparationPending = true;
-            UpdateFromSettings(updateStatus: false);
+            _launchPreparationPending = !preparationComplete;
+            UpdateFromSettings(updateStatus: false, prefetchedSaves: prefetchedSaves);
         }
 
-        private void InitializeComponent()
+        private void InitializeComponent(bool deferDeveloperControls)
         {
             this.SuspendLayout();
             this.Padding = new Padding(16, 14, 16, 12);
             this.Font = ManagerTheme.UiFont(9f);
             ManagerTheme.SetRole(this, ThemeRole.Window);
-            _toolTip = new ToolTip { AutoPopDelay = 12000, InitialDelay = 400, ShowAlways = true };
 
             TableLayoutPanel root = new TableLayoutPanel
             {
@@ -149,28 +192,14 @@ namespace Manager.Views
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
             // Installation card: game executable, derived mods folder, and folder shortcuts.
-            CardPanel install = new CardPanel("Sheltered installation", InstallHelp);
+            CardPanel install = new CardPanel("Sheltered installation", _initialGameValid ? null : InstallHelp);
             install.SuspendLayout();
             install.Dock = DockStyle.Fill;
 
-            _gamePathTextBox = UiFactory.TextField();
-            _gamePathTextBox.AccessibleName = "Sheltered executable path";
-            _gamePathTextBox.AllowDrop = true;
-            _gamePathTextBox.Margin = new Padding(0, 3, 8, 3);
-            _gamePathTextBox.DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
-            _gamePathTextBox.DragDrop += (s, e) =>
-            {
-                string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
-                if (files.Length > 0) _gamePathTextBox.Text = files[0];
-            };
             _browseButton = UiFactory.Button("Browse for game…", ActionButtonKind.Secondary, null);
             _detectButton = UiFactory.Button("Auto-detect", ActionButtonKind.Quiet, null);
             _browseButton.Margin = new Padding(0, 0, 6, 0);
             _detectButton.Margin = new Padding(0);
-            _toolTip.SetToolTip(_detectButton, "Search the usual Steam, GOG, and Epic install folders");
-            _gamePathField = UiFactory.Framed(_gamePathTextBox);
-            _gamePathField.Visible = false;
-            install.AddBody(_gamePathField);
 
             _statusLabel = UiFactory.Text("Game not found.", ThemeRole.Danger, 9f, true);
             _statusLabel.Anchor = AnchorStyles.Left | AnchorStyles.Right;
@@ -178,25 +207,13 @@ namespace Manager.Views
             install.AddBody(_statusLabel);
             install.AddBody(UiFactory.ButtonRow(_browseButton, _detectButton));
 
-            Label modsCaption = UiFactory.Text("Mods folder", ThemeRole.Default, 9f, true);
-            modsCaption.Anchor = AnchorStyles.Left;
-            modsCaption.Margin = new Padding(0, 0, 10, 0);
-            _modsPathTextBox = UiFactory.TextField();
-            _modsPathTextBox.ReadOnly = true;
-            _modsPathTextBox.AccessibleName = "Mods folder path";
-            _modsPathTextBox.Margin = new Padding(0, 3, 8, 3);
             _openModsFolderButton = UiFactory.Button("Open mods folder", ActionButtonKind.Secondary, null);
             _openGameFolderButton = UiFactory.Button("Open game folder", ActionButtonKind.Quiet, null);
             _openModsFolderButton.Margin = new Padding(0, 0, 6, 0);
             _openGameFolderButton.Margin = new Padding(0);
-            _modsPathCaption = modsCaption;
-            _modsPathCaption.Visible = false;
-            _modsPathField = UiFactory.Framed(_modsPathTextBox);
-            _modsPathField.Visible = false;
-            install.AddBody(modsCaption);
-            install.AddBody(_modsPathField);
             FlowLayoutPanel folders = UiFactory.ButtonRow(_openModsFolderButton, _openGameFolderButton);
             folders.Margin = new Padding(0, 8, 0, 0);
+            _installFoldersRow = folders;
             install.AddBody(folders);
 
             // Play card: launch actions and auto-load choice.
@@ -260,13 +277,10 @@ namespace Manager.Views
             _autoLoadComboBox.Width = 360;
             _autoLoadComboBox.Anchor = AnchorStyles.Left;
             _autoLoadComboBox.Margin = new Padding(0, 0, 6, 0);
-            // Keep 10 actual save slots visible before scroll starts.
-            // The list also includes "(None)" + "(New Save)" as extra items.
             _autoLoadComboBox.MaxDropDownItems = 12;
             _refreshSavesButton = UiFactory.Button("Refresh saves", ActionButtonKind.Quiet, null);
             _refreshSavesButton.Margin = new Padding(0);
             _refreshSavesButton.Anchor = AnchorStyles.Left;
-            _toolTip.SetToolTip(_refreshSavesButton, "Read the save slots from the game folder again");
             TableLayoutPanel autoLoadRow = new TableLayoutPanel
             {
                 ColumnCount = 4,
@@ -287,6 +301,141 @@ namespace Manager.Views
             autoLoadRow.ResumeLayout(false);
             play.AddBody(autoLoadRow);
 
+            if (_initialGameValid)
+            {
+                root.Controls.Add(play, 0, 0);
+                root.Controls.Add(install, 0, 1);
+                play.TabIndex = 0;
+                install.TabIndex = 1;
+            }
+            else
+            {
+                root.Controls.Add(install, 0, 0);
+                root.Controls.Add(play, 0, 1);
+                install.TabIndex = 0;
+                play.TabIndex = 1;
+            }
+            install.Margin = new Padding(0, 0, 0, 12);
+            _root = root;
+            _installCard = install;
+            _playCard = play;
+
+            if (!deferDeveloperControls)
+                BuildDeveloperControls(applyTheme: false);
+
+            // Below MinimumPageHeight the page scrolls instead of squeezing the activity log away.
+            Panel host = new Panel { Dock = DockStyle.Fill, AutoScroll = false };
+            root.Dock = DockStyle.Top;
+            root.Height = MinimumPageHeight;
+            host.Controls.Add(root);
+            host.Resize += delegate
+            {
+                // Toggling AutoScroll clears a scrollbar left over from a smaller size.
+                bool needsScroll = host.Height < MinimumPageHeight;
+                if (host.AutoScroll != needsScroll)
+                    host.AutoScroll = needsScroll;
+                int targetHeight = Math.Max(host.ClientSize.Height, MinimumPageHeight);
+                if (root.Height != targetHeight)
+                    root.Height = targetHeight;
+            };
+            this.Controls.Add(host);
+            if (_activityCard != null)
+                _activityCard.ResumeLayout(false);
+            play.ResumeLayout(false);
+            install.ResumeLayout(false);
+            root.ResumeLayout(false);
+            this.ResumeLayout(false);
+        }
+
+        private void EnsureDeveloperControls()
+        {
+            if (_developerControlsCreated)
+                return;
+            _installCard.SuspendLayout();
+            BuildDeveloperControls(applyTheme: true);
+            _installCard.ResumeLayout(false);
+            if (_activityCard != null)
+                _activityCard.ResumeLayout(false);
+
+            _isUpdating = true;
+            try
+            {
+                if (_settings != null)
+                {
+                    _gamePathTextBox.Text = _settings.GamePath ?? string.Empty;
+                    _modsPathTextBox.Text = _settings.ModsPath ?? string.Empty;
+                }
+            }
+            finally
+            {
+                _isUpdating = false;
+            }
+
+            if (_bufferedLogs.Count > 0)
+            {
+                var sb = new System.Text.StringBuilder();
+                for (int i = 0; i < _bufferedLogs.Count; i++)
+                {
+                    BufferedLogEntry entry = _bufferedLogs[i];
+                    sb.Append('[');
+                    sb.Append(entry.TimestampUtc.ToLocalTime().ToString("HH:mm:ss"));
+                    sb.Append("] ");
+                    sb.Append(entry.Message);
+                    sb.Append('\n');
+                }
+                _bufferedLogs.Clear();
+                _logTextBox.AppendText(sb.ToString());
+                _logTextBox.ScrollToCaret();
+            }
+        }
+
+        private void BuildDeveloperControls(bool applyTheme)
+        {
+            if (_developerControlsCreated)
+                return;
+            _developerControlsCreated = true;
+
+            _gamePathTextBox = UiFactory.TextField();
+            _gamePathTextBox.AccessibleName = "Sheltered executable path";
+            _gamePathTextBox.AllowDrop = true;
+            _gamePathTextBox.Margin = new Padding(0, 3, 8, 3);
+            _gamePathTextBox.DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
+            _gamePathTextBox.DragDrop += (s, e) =>
+            {
+                string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
+                if (files.Length > 0) _gamePathTextBox.Text = files[0];
+            };
+            _gamePathTextBox.TextChanged += GamePathTextBox_TextChanged;
+            _gamePathField = UiFactory.Framed(_gamePathTextBox);
+            _gamePathField.Visible = false;
+
+            Label modsCaption = UiFactory.Text("Mods folder", ThemeRole.Default, 9f, true);
+            modsCaption.Anchor = AnchorStyles.Left;
+            modsCaption.Margin = new Padding(0, 0, 10, 0);
+            _modsPathTextBox = UiFactory.TextField();
+            _modsPathTextBox.ReadOnly = true;
+            _modsPathTextBox.AccessibleName = "Mods folder path";
+            _modsPathTextBox.Margin = new Padding(0, 3, 8, 3);
+            _modsPathCaption = modsCaption;
+            _modsPathCaption.Visible = false;
+            _modsPathField = UiFactory.Framed(_modsPathTextBox);
+            _modsPathField.Visible = false;
+
+            Control browseRow = _browseButton.Parent;
+            _installCard.Controls.Remove(_statusLabel);
+            _installCard.Controls.Remove(browseRow);
+            _installCard.Controls.Remove(_installFoldersRow);
+            while (_installCard.RowStyles.Count > 2)
+                _installCard.RowStyles.RemoveAt(_installCard.RowStyles.Count - 1);
+            _installCard.RowCount = 2;
+
+            _installCard.AddBody(_gamePathField);
+            _installCard.AddBody(_statusLabel);
+            _installCard.AddBody(browseRow);
+            _installCard.AddBody(_modsPathCaption);
+            _installCard.AddBody(_modsPathField);
+            _installCard.AddBody(_installFoldersRow);
+
             // Activity log card fills the remaining height.
             CardPanel log = new CardPanel(null, null);
             log.SuspendLayout();
@@ -305,7 +454,6 @@ namespace Manager.Views
             logHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             logHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             logHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            // Styled like a card title (tan serif caps over a rule) with the log actions beside it.
             Label logTitle = UiFactory.Text("ACTIVITY LOG", ThemeRole.Accent, 9.5f, false);
             logTitle.Font = ManagerTheme.Display(9.5f);
             logTitle.AccessibleName = "Activity log";
@@ -318,9 +466,12 @@ namespace Manager.Views
             };
             _clearLogButton = UiFactory.Button("Clear", ActionButtonKind.Quiet, null);
             _loadGameLogButton = UiFactory.Button("View game log", ActionButtonKind.Quiet, null);
-            _toolTip.SetToolTip(_loadGameLogButton, "Show SMM/mod_manager.log from the game folder");
+            if (_tooltipsConfigured)
+                EnsureToolTip().SetToolTip(_loadGameLogButton, "Show SMM/mod_manager.log from the game folder");
             _loadGameLogButton.Margin = new Padding(0, 0, 4, 4);
             _clearLogButton.Margin = new Padding(0, 0, 0, 4);
+            _clearLogButton.Click += ClearLogButton_Click;
+            _loadGameLogButton.Click += LoadGameLogButton_Click;
             logHeader.Controls.Add(logTitle, 0, 0);
             logHeader.Controls.Add(_loadGameLogButton, 1, 0);
             logHeader.Controls.Add(_clearLogButton, 2, 0);
@@ -341,37 +492,20 @@ namespace Manager.Views
             _logFrame = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1), MinimumSize = new Size(0, 60) };
             _logFrame.Controls.Add(_logTextBox);
             log.AddBody(_logFrame);
-
-            root.Controls.Add(install, 0, 0);
-            root.Controls.Add(play, 0, 1);
-            root.Controls.Add(log, 0, 2);
-            install.Margin = new Padding(0, 0, 0, 12);
             log.TabIndex = 2;
-            _root = root;
-            install.TabIndex = 0;
-            play.TabIndex = 1;
-            _installCard = install;
+            log.Visible = false;
             _activityCard = log;
-            _activityCard.Visible = false;
-            _playCard = play;
+            _root.Controls.Add(log, 0, 2);
 
-            // Below MinimumPageHeight the page scrolls instead of squeezing the activity log away.
-            Panel host = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
-            root.Dock = DockStyle.Top;
-            root.Height = MinimumPageHeight;
-            host.Controls.Add(root);
-            host.Resize += delegate
+            ThemePalette palette = ManagerTheme.Current;
+            _logFrame.BackColor = palette.Border;
+            _logTextBox.BackColor = palette.Input;
+            _logTextBox.ForeColor = palette.Text;
+            if (applyTheme)
             {
-                // Toggling AutoScroll clears a scrollbar left over from a smaller size.
-                host.AutoScroll = host.Height < MinimumPageHeight;
-                root.Height = Math.Max(host.ClientSize.Height, MinimumPageHeight);
-            };
-            this.Controls.Add(host);
-            log.ResumeLayout(false);
-            play.ResumeLayout(false);
-            install.ResumeLayout(false);
-            root.ResumeLayout(false);
-            this.ResumeLayout();
+                ManagerTheme.Apply(_installCard);
+                ManagerTheme.Apply(_activityCard);
+            }
         }
 
         // One row: optional leading label, a stretching field, then trailing buttons.
@@ -412,9 +546,6 @@ namespace Manager.Views
             _openGameFolderButton.Click += OpenGameFolderButton_Click;
             _launchButton.Click += LaunchButton_Click;
             _launchVanillaButton.Click += LaunchVanillaButton_Click;
-            _gamePathTextBox.TextChanged += GamePathTextBox_TextChanged;
-            _clearLogButton.Click += ClearLogButton_Click;
-            _loadGameLogButton.Click += LoadGameLogButton_Click;
             _autoLoadComboBox.SelectedIndexChanged += AutoLoadComboBox_SelectedIndexChanged;
             _refreshSavesButton.Click += delegate
             {
@@ -449,6 +580,11 @@ namespace Manager.Views
 
         public void RefreshSavesList()
         {
+            RefreshSavesList(null);
+        }
+
+        internal void RefreshSavesList(List<SaveSlotInfo> prefetchedSaves)
+        {
             if (_settings == null || !_settings.IsGamePathValid)
             {
                 _autoLoadComboBox.Items.Clear();
@@ -462,36 +598,47 @@ namespace Manager.Views
             try
             {
                 int currentSelection = _settings.AutoLoadSaveSlot;
-                _autoLoadComboBox.Items.Clear();
-                _autoLoadComboBox.Items.Add(new SaveSlotItem { Slot = AUTO_LOAD_NONE, Description = "Open the main menu" });
-                int selectIndex = 0;
-                if (currentSelection == AUTO_LOAD_NONE) selectIndex = 0;
-
-                int newSaveIndex = _autoLoadComboBox.Items.Add(
-                    new SaveSlotItem { Slot = AUTO_LOAD_NEW_SAVE, Description = "Start a new save in the first free slot" }
-                );
-                if (currentSelection == AUTO_LOAD_NEW_SAVE) selectIndex = newSaveIndex;
-
-                var discovery = new Manager.Core.Services.SaveDiscoveryService();
-                List<SaveSlotInfo> saves;
-                using (ManagerTiming.Phase("scan saves"))
-                    saves = discovery.DiscoverSaves(_settings.GamePath);
-                foreach (var save in saves)
+                _autoLoadComboBox.BeginUpdate();
+                try
                 {
-                    if (string.IsNullOrEmpty(save.AutoLoadIdentity)) continue;
-                    var item = new SaveSlotItem
-                    {
-                        Slot = save.AbsoluteSlot,
-                        Identity = save.AutoLoadIdentity,
-                        Description = save.ToString()
-                    };
-                    int idx = _autoLoadComboBox.Items.Add(item);
-                    if (currentSelection > 0 && (currentSelection <= 3) == (item.Slot <= 3)
-                        && string.Equals(item.Identity, _settings.AutoLoadSaveIdentity, StringComparison.Ordinal))
-                        selectIndex = idx;
-                }
+                    _autoLoadComboBox.Items.Clear();
+                    _autoLoadComboBox.Items.Add(new SaveSlotItem { Slot = AUTO_LOAD_NONE, Description = "Open the main menu" });
+                    int selectIndex = 0;
+                    if (currentSelection == AUTO_LOAD_NONE) selectIndex = 0;
 
-                _autoLoadComboBox.SelectedIndex = selectIndex;
+                    int newSaveIndex = _autoLoadComboBox.Items.Add(
+                        new SaveSlotItem { Slot = AUTO_LOAD_NEW_SAVE, Description = "Start a new save in the first free slot" }
+                    );
+                    if (currentSelection == AUTO_LOAD_NEW_SAVE) selectIndex = newSaveIndex;
+
+                    List<SaveSlotInfo> saves = prefetchedSaves;
+                    if (saves == null)
+                    {
+                        var discovery = new Manager.Core.Services.SaveDiscoveryService();
+                        using (ManagerTiming.Phase("scan saves"))
+                            saves = discovery.DiscoverSaves(_settings.GamePath);
+                    }
+                    foreach (var save in saves)
+                    {
+                        if (string.IsNullOrEmpty(save.AutoLoadIdentity)) continue;
+                        var item = new SaveSlotItem
+                        {
+                            Slot = save.AbsoluteSlot,
+                            Identity = save.AutoLoadIdentity,
+                            Description = save.ToString()
+                        };
+                        int idx = _autoLoadComboBox.Items.Add(item);
+                        if (currentSelection > 0 && (currentSelection <= 3) == (item.Slot <= 3)
+                            && string.Equals(item.Identity, _settings.AutoLoadSaveIdentity, StringComparison.Ordinal))
+                            selectIndex = idx;
+                    }
+
+                    _autoLoadComboBox.SelectedIndex = selectIndex;
+                }
+                finally
+                {
+                    _autoLoadComboBox.EndUpdate();
+                }
             }
             catch (Exception ex)
             {
@@ -513,7 +660,9 @@ namespace Manager.Views
         {
             using (ManagerTiming.Action("Clear"))
             {
-                _logTextBox.Clear();
+                _bufferedLogs.Clear();
+                if (_logTextBox != null)
+                    _logTextBox.Clear();
             }
         }
 
@@ -522,15 +671,24 @@ namespace Manager.Views
         /// </summary>
         public void Log(string message)
         {
-            if (_logTextBox.InvokeRequired)
+            if (InvokeRequired)
             {
-                _logTextBox.Invoke(new MethodInvoker(delegate { Log(message); }));
+                Invoke(new MethodInvoker(delegate { Log(message); }));
                 return;
             }
 
-            string timestamp = DateTime.Now.ToString("HH:mm:ss");
+            if (_logTextBox == null)
+            {
+                if (_bufferedLogs.Count >= 500)
+                    _bufferedLogs.RemoveAt(0);
+                _bufferedLogs.Add(new BufferedLogEntry { TimestampUtc = DateTime.UtcNow, Message = message });
+                return;
+            }
+
+            string line = "[" + DateTime.Now.ToString("HH:mm:ss") + "] " + message + "\n";
+
             bool atBottom = _logTextBox.SelectionStart == _logTextBox.TextLength;
-            _logTextBox.AppendText("[" + timestamp + "] " + message + "\n");
+            _logTextBox.AppendText(line);
 
             if (atBottom)
                 _logTextBox.ScrollToCaret();
@@ -566,7 +724,7 @@ namespace Manager.Views
 
                 if (dialog.ShowDialog(this) == DialogResult.OK)
                 {
-                    _gamePathTextBox.Text = dialog.FileName;
+                    ApplyChosenGamePath(dialog.FileName);
                     Log("Game path set via browser: " + dialog.FileName);
                 }
             }
@@ -580,7 +738,7 @@ namespace Manager.Views
 
             if (!string.IsNullOrEmpty(detected) && File.Exists(detected))
             {
-                _gamePathTextBox.Text = detected;
+                ApplyChosenGamePath(detected);
                 Log("Game found at: " + detected);
             }
             else
@@ -590,16 +748,29 @@ namespace Manager.Views
             }
         }
 
+        private void ApplyChosenGamePath(string path)
+        {
+            if (_gamePathTextBox != null)
+            {
+                _gamePathTextBox.Text = path;
+                return;
+            }
+            HandleGamePathText(path);
+        }
+
         private void GamePathTextBox_TextChanged(object sender, EventArgs e)
         {
             if (_isUpdating) return;
+            HandleGamePathText(_gamePathTextBox.Text);
+        }
 
-            string path = _gamePathTextBox.Text;
+        private void HandleGamePathText(string path)
+        {
             if (path != null) path = path.Trim();
 
             if (string.IsNullOrEmpty(path))
             {
-                _modsPathTextBox.Text = string.Empty;
+                if (_modsPathTextBox != null) _modsPathTextBox.Text = string.Empty;
                 if (_settings != null) _settings.GamePath = string.Empty;
                 UpdateStatus(false);
                 return;
@@ -615,9 +786,12 @@ namespace Manager.Views
                     if (File.Exists(fullPath))
                     {
                         path = fullPath;
-                        _isUpdating = true;
-                        _gamePathTextBox.Text = path;
-                        _isUpdating = false;
+                        if (_gamePathTextBox != null)
+                        {
+                            _isUpdating = true;
+                            _gamePathTextBox.Text = path;
+                            _isUpdating = false;
+                        }
                         break;
                     }
                 }
@@ -628,7 +802,7 @@ namespace Manager.Views
                 string gameDir = Path.GetDirectoryName(path);
                 string modsPath = Path.Combine(gameDir, "mods");
 
-                _modsPathTextBox.Text = modsPath;
+                if (_modsPathTextBox != null) _modsPathTextBox.Text = modsPath;
 
                 if (_settings != null)
                 {
@@ -643,21 +817,22 @@ namespace Manager.Views
             }
             else
             {
-                _modsPathTextBox.Text = string.Empty;
+                if (_modsPathTextBox != null) _modsPathTextBox.Text = string.Empty;
                 UpdateStatus(false);
             }
         }
 
         private void OpenModsFolderButton_Click(object sender, EventArgs e)
         {
-            if (!string.IsNullOrEmpty(_modsPathTextBox.Text))
+            string modsPath = _modsPathTextBox != null ? _modsPathTextBox.Text : (_settings != null ? _settings.ModsPath : null);
+            if (!string.IsNullOrEmpty(modsPath))
             {
                 try
                 {
-                    if (!Directory.Exists(_modsPathTextBox.Text))
-                        Directory.CreateDirectory(_modsPathTextBox.Text);
+                    if (!Directory.Exists(modsPath))
+                        Directory.CreateDirectory(modsPath);
 
-                    System.Diagnostics.Process.Start("explorer.exe", _modsPathTextBox.Text);
+                    System.Diagnostics.Process.Start("explorer.exe", modsPath);
                     Log("Opened mods folder");
                 }
                 catch (Exception ex)
@@ -678,7 +853,7 @@ namespace Manager.Views
                 return;
             }
 
-            string path = _gamePathTextBox.Text;
+            string path = _gamePathTextBox != null ? _gamePathTextBox.Text : (_settings.GamePath ?? string.Empty);
             if (string.IsNullOrEmpty(path))
             {
                 _settings.GamePath = string.Empty;
@@ -728,21 +903,24 @@ namespace Manager.Views
             UpdateFromSettings(updateStatus: true);
         }
 
-        private void UpdateFromSettings(bool updateStatus)
+        private void UpdateFromSettings(bool updateStatus, List<SaveSlotInfo> prefetchedSaves = null)
         {
             if (_settings == null) return;
 
-            _isUpdating = true;
-            try
+            if (_developerControlsCreated)
             {
-                _gamePathTextBox.Text = _settings.GamePath ?? string.Empty;
-                _modsPathTextBox.Text = _settings.ModsPath ?? string.Empty;
-                if (_developerMode)
-                    ShowDeveloperPaths();
-            }
-            finally
-            {
-                _isUpdating = false;
+                _isUpdating = true;
+                try
+                {
+                    _gamePathTextBox.Text = _settings.GamePath ?? string.Empty;
+                    _modsPathTextBox.Text = _settings.ModsPath ?? string.Empty;
+                    if (_developerMode)
+                        ShowDeveloperPaths();
+                }
+                finally
+                {
+                    _isUpdating = false;
+                }
             }
 
             bool gameFound = _settings.IsGamePathValid;
@@ -755,17 +933,20 @@ namespace Manager.Views
                 _lastLoggedPath = _settings.GamePath;
             }
 
-            RefreshSavesList();
+            RefreshSavesList(prefetchedSaves);
         }
 
         private void ShowDeveloperPaths()
         {
+            if (!_developerControlsCreated)
+                return;
             _gamePathTextBox.Select(0, 0);
             _gamePathTextBox.ScrollToCaret();
             _modsPathTextBox.Select(0, 0);
             _modsPathTextBox.ScrollToCaret();
-            _toolTip.SetToolTip(_gamePathTextBox, _gamePathTextBox.Text);
-            _toolTip.SetToolTip(_modsPathTextBox, _modsPathTextBox.Text);
+            ToolTip tip = EnsureToolTip();
+            tip.SetToolTip(_gamePathTextBox, _gamePathTextBox.Text);
+            tip.SetToolTip(_modsPathTextBox, _modsPathTextBox.Text);
         }
 
         /// <summary>
@@ -776,7 +957,7 @@ namespace Manager.Views
             UpdateStatus(isValid, (int?)enabledModCount, modApiVersion);
         }
 
-        internal void UpdateStatus(bool isValid, int? enabledModCount, string modApiVersion)
+        internal void UpdateStatus(bool isValid, int? enabledModCount, string modApiVersion, bool performLayout = true)
         {
             // A status update changes several labels in the same auto-sizing cards.
             _root.SuspendLayout();
@@ -788,9 +969,9 @@ namespace Manager.Views
             }
             finally
             {
-                _playCard.ResumeLayout(true);
-                _installCard.ResumeLayout(true);
-                _root.ResumeLayout(true);
+                _playCard.ResumeLayout(false);
+                _installCard.ResumeLayout(false);
+                _root.ResumeLayout(performLayout && IsHandleCreated);
             }
         }
 
@@ -824,7 +1005,8 @@ namespace Manager.Views
             _modApiVersionLabel.Visible = loaderMissing;
             ManagerTheme.SetRole(_modApiVersionLabel, ThemeRole.Warning);
             _loaderDetail = isValid ? "Mod loader: " + (modApiVersion ?? "unknown") : null;
-            _toolTip.SetToolTip(_modsCountLabel, _developerMode ? _loaderDetail : null);
+            if (_toolTip != null || (_developerMode && !string.IsNullOrEmpty(_loaderDetail)))
+                EnsureToolTip().SetToolTip(_modsCountLabel, _developerMode ? _loaderDetail : null);
 
             // Once the game is found, Play leads and the setup instructions step aside.
             int playRow = isValid ? 0 : 1;
@@ -862,9 +1044,13 @@ namespace Manager.Views
         {
             ThemePalette palette = ManagerTheme.Current;
             ManagerTheme.Apply(this);
-            _logFrame.BackColor = palette.Border;
-            _logTextBox.BackColor = palette.Input;
-            _logTextBox.ForeColor = palette.Text;
+            if (_logFrame != null)
+                _logFrame.BackColor = palette.Border;
+            if (_logTextBox != null)
+            {
+                _logTextBox.BackColor = palette.Input;
+                _logTextBox.ForeColor = palette.Text;
+            }
             if (_launchNotice != null)
                 _launchNotice.ApplyTheme();
             ManagerTheme.SetRole(_statusLabel, ManagerTheme.GetRole(_statusLabel));

@@ -157,12 +157,12 @@ namespace Manager.Controls
 
             // Version + Authors
             _versionLabel = new Label();
-            _versionLabel.Font = new Font("Segoe UI", 10f);
+            _versionLabel.Font = ManagerTheme.UiFont(10f);
             _versionLabel.AutoSize = true;
             _versionLabel.Location = new Point(12, 145);
 
             _authorsLabel = new Label();
-            _authorsLabel.Font = new Font("Segoe UI", 9f);
+            _authorsLabel.Font = ManagerTheme.UiFont(9f);
             _authorsLabel.ForeColor = Color.Gray;
             _authorsLabel.AutoSize = false;
             _authorsLabel.Location = new Point(12, 165);
@@ -171,7 +171,7 @@ namespace Manager.Controls
 
             // ID (smaller, dimmed)
             _idLabel = new Label();
-            _idLabel.Font = new Font("Segoe UI", 8f);
+            _idLabel.Font = ManagerTheme.UiFont(8f);
             _idLabel.ForeColor = Color.DimGray;
             _idLabel.AutoSize = true;
             _idLabel.Location = new Point(12, 183);
@@ -191,7 +191,7 @@ namespace Manager.Controls
             _dependsOnLabel.Location = new Point(12, 213);
 
             _dependsOnValue = new Label();
-            _dependsOnValue.Font = new Font("Segoe UI", 9f);
+            _dependsOnValue.Font = ManagerTheme.UiFont(9f);
             _dependsOnValue.AutoSize = false;
             _dependsOnValue.Location = new Point(12 + InfoLabelColumnWidth, 213);
             _dependsOnValue.Size = new Size(180, 40);
@@ -205,7 +205,7 @@ namespace Manager.Controls
             _modApiLabel.Location = new Point(12, 253);
 
             _modApiValue = new Label();
-            _modApiValue.Font = new Font("Segoe UI", 9f);
+            _modApiValue.Font = ManagerTheme.UiFont(9f);
             _modApiValue.AutoSize = false;
             _modApiValue.Location = new Point(12 + InfoLabelColumnWidth, 253);
             _modApiValue.Size = new Size(210, 22);
@@ -218,7 +218,7 @@ namespace Manager.Controls
             _tagsLabel.Location = new Point(12, 275);
 
             _tagsValue = new Label();
-            _tagsValue.Font = new Font("Segoe UI", 9f);
+            _tagsValue.Font = ManagerTheme.UiFont(9f);
             _tagsValue.AutoSize = false;
             _tagsValue.Location = new Point(12 + InfoLabelColumnWidth, 275);
             _tagsValue.Size = new Size(230, 20);
@@ -227,7 +227,7 @@ namespace Manager.Controls
             // Website link
             _websiteLink = new ThemedLinkLabel();
             _websiteLink.Text = "Visit website";
-            _websiteLink.Font = new Font("Segoe UI", 9f);
+            _websiteLink.Font = ManagerTheme.UiFont(9f);
             _websiteLink.AutoSize = true;
             _websiteLink.Location = new Point(12, 295);
             _websiteLink.Visible = false;
@@ -240,7 +240,7 @@ namespace Manager.Controls
 
             _nexusLink = new ThemedLinkLabel();
             _nexusLink.Text = "Open Nexus page";
-            _nexusLink.Font = new Font("Segoe UI", 9f);
+            _nexusLink.Font = ManagerTheme.UiFont(9f);
             _nexusLink.AutoSize = true;
             _nexusLink.Location = new Point(12, 333);
             _nexusLink.Visible = false;
@@ -270,7 +270,7 @@ namespace Manager.Controls
             _descLabel.Location = new Point(12, 356);
 
             _descriptionBox = new RichTextBox();
-            _descriptionBox.Font = new Font("Segoe UI", 9f);
+            _descriptionBox.Font = ManagerTheme.UiFont(9f);
             _descriptionBox.Location = new Point(12, 375);
             _descriptionBox.Size = new Size(280, 150);
             _descriptionBox.ReadOnly = true;
@@ -289,28 +289,31 @@ namespace Manager.Controls
             _openFolderButton.Click += OpenFolderButton_Click;
 
             // Add the details after the first selection.
-            this.Controls.Add(_previewImage);
-            this.Controls.Add(_nameLabel);
-            this.Controls.Add(_versionLabel);
-            this.Controls.Add(_authorsLabel);
-            this.Controls.Add(_idLabel);
-            this.Controls.Add(_separator);
-            this.Controls.Add(_dependsOnLabel);
-            this.Controls.Add(_dependsOnValue);
-            this.Controls.Add(_modApiLabel);
-            this.Controls.Add(_modApiValue);
-            this.Controls.Add(_tagsLabel);
-            this.Controls.Add(_tagsValue);
-            this.Controls.Add(_websiteLink);
-            this.Controls.Add(_nexusStatusLabel);
-            this.Controls.Add(_nexusLink);
-            this.Controls.Add(_nexusUpdateButton);
-            this.Controls.Add(_nexusStableButton);
-            this.Controls.Add(_descLabel);
-            this.Controls.Add(_descriptionBox);
-            this.Controls.Add(_openFolderButton);
+            this.Controls.AddRange(new Control[]
+            {
+                _previewImage,
+                _nameLabel,
+                _versionLabel,
+                _authorsLabel,
+                _idLabel,
+                _separator,
+                _dependsOnLabel,
+                _dependsOnValue,
+                _modApiLabel,
+                _modApiValue,
+                _tagsLabel,
+                _tagsValue,
+                _websiteLink,
+                _nexusStatusLabel,
+                _nexusLink,
+                _nexusUpdateButton,
+                _nexusStableButton,
+                _descLabel,
+                _descriptionBox,
+                _openFolderButton
+            });
 
-            ResumeLayout();
+            ResumeLayout(false);
             ApplyDetailTheme(ManagerTheme.Current);
         }
 

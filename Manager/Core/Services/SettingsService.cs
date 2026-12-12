@@ -20,15 +20,22 @@ namespace Manager.Core.Services
         private const string ProtectedNexusOAuthRefreshTokenKey = "NexusOAuthRefreshTokenProtected";
         private const string NexusOAuthExpiresAtUtcKey = "NexusOAuthExpiresAtUtc";
         private readonly string _iniPath;
+        private readonly string _watchDirectory;
         internal string NexusCredentialPath { get { return Path.Combine(Path.GetDirectoryName(_iniPath), "nexus_api_key.dpapi"); } }
         private FileSystemWatcher _watcher;
         private DateTime _lastRead = DateTime.MinValue;
+        private DateTime _suppressWatcherUntilUtc = DateTime.MinValue;
         private volatile bool _suppressWatcher = false;
         
         public delegate void SettingsChangedHandler(AppSettings settings);
         public event SettingsChangedHandler SettingsChanged;
 
         public SettingsService()
+            : this(deferWatcher: false)
+        {
+        }
+
+        internal SettingsService(bool deferWatcher)
         {
             string exeDir = Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location);
             string smmDir = Path.Combine(exeDir, "SMM");
@@ -47,8 +54,16 @@ namespace Manager.Core.Services
 
             if (!Directory.Exists(binDir)) Directory.CreateDirectory(binDir);
             _iniPath = Path.Combine(binDir, INI_FILENAME);
+            _watchDirectory = binDir;
             
-            SetupWatcher(binDir);
+            if (!deferWatcher)
+                SetupWatcher(binDir);
+        }
+
+        internal void StartWatching()
+        {
+            if (_watcher == null && !string.IsNullOrEmpty(_watchDirectory))
+                SetupWatcher(_watchDirectory);
         }
 
         private void SetupWatcher(string directory)
@@ -66,7 +81,7 @@ namespace Manager.Core.Services
 
         private void OnFileChanged()
         {
-            if (_suppressWatcher) return;
+            if (_suppressWatcher || DateTime.UtcNow < _suppressWatcherUntilUtc) return;
             
             // Debounce: ignore multiple events in short succession
             if ((DateTime.Now - _lastRead).TotalMilliseconds < 500) return;
@@ -588,8 +603,8 @@ namespace Manager.Core.Services
 
                 AtomicFile.WriteAllText(_iniPath, string.Join(Environment.NewLine, lines.ToArray()) + Environment.NewLine);
                 
-                // Give the watcher time to process any pending events before re-enabling
-                System.Threading.Thread.Sleep(100);
+                // Ignore the watcher echo from our own write without blocking the UI thread.
+                _suppressWatcherUntilUtc = DateTime.UtcNow.AddMilliseconds(250);
             }
             catch (Exception ex)
             {
@@ -607,7 +622,27 @@ namespace Manager.Core.Services
             {
                 string[] exeNames = new string[] { "Sheltered.exe", "ShelteredWindows64_EOS.exe" };
 
-                // 1. Check if game is already running
+                // 1. Check current directory and parents first (avoids process enumeration in normal installs)
+                string exeDir = Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location);
+                var localDirs = new List<string>();
+                localDirs.Add(exeDir);
+                var parent = Directory.GetParent(exeDir);
+                if (parent != null) localDirs.Add(parent.FullName);
+                DirectoryInfo grandparent = parent != null ? parent.Parent : null;
+                if (grandparent != null) localDirs.Add(grandparent.FullName);
+
+                foreach (var dir in localDirs)
+                {
+                    if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+                    foreach (var exeName in exeNames)
+                    {
+                        string path = Path.Combine(dir, exeName);
+                        if (File.Exists(path))
+                            return path;
+                    }
+                }
+
+                // 2. Check if game is already running
                 try
                 {
                     foreach (var exeName in exeNames)
@@ -622,19 +657,8 @@ namespace Manager.Core.Services
                 }
                 catch { }
 
-                // 2. Check current directory and parents
-                string exeDir = Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location);
-                var searchDirs = new List<string>();
-                searchDirs.Add(exeDir);
-                
-                var parent = Directory.GetParent(exeDir);
-                if (parent != null) searchDirs.Add(parent.FullName);
-                
-                DirectoryInfo grandparent = null;
-                if (parent != null) grandparent = parent.Parent;
-                if (grandparent != null) searchDirs.Add(grandparent.FullName);
-
                 // 3. Check common Steam/GOG locations
+                var searchDirs = new List<string>();
                 try
                 {
                     using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 356040"))

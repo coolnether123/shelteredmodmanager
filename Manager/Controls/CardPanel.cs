@@ -112,7 +112,7 @@ namespace Manager.Controls
             RowCount = row + 1;
             RowStyles.Add(BodyRowStyle(_fillsHeight && row >= 2));
             Controls.Add(control, 0, row);
-            ResumeLayout(true);
+            ResumeLayout(IsHandleCreated);
         }
 
         private static RowStyle BodyRowStyle(bool fillsHeight)

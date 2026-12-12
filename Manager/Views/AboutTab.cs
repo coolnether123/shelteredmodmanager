@@ -25,7 +25,7 @@ namespace Manager.Views
 
         private RichTextBox _creditsBox;
 
-        private bool _isDarkMode = false;
+        private bool _isDarkMode = ManagerTheme.IsDark;
         private string _appVersion = "1.0.0";
         private string _author = "Coolnether123";
 
@@ -216,10 +216,11 @@ namespace Manager.Views
         {
             _isDarkMode = isDark;
             ThemePalette palette = ManagerTheme.Current;
-            ManagerTheme.Apply(this);
             this.BackColor = palette.Window;
             if (_descriptionBox == null)
                 return;
+            ManagerTheme.Apply(this);
+            this.BackColor = palette.Window;
             _descriptionBox.BackColor = palette.Surface;
             _descriptionBox.ForeColor = palette.Text;
             _creditsBox.BackColor = palette.Surface;

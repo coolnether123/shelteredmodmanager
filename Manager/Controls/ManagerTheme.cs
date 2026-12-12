@@ -232,7 +232,8 @@ namespace Manager.Controls
             if (root == null)
                 return;
             ApplyRecursive(root, _current);
-            root.Invalidate(true);
+            if (root.IsHandleCreated && root.Visible)
+                root.Invalidate(true);
         }
 
         private static void ApplyRecursive(Control control, ThemePalette palette)
@@ -249,31 +250,45 @@ namespace Manager.Controls
                 ApplyRecursive(control.Controls[i], palette);
         }
 
+        private static readonly Dictionary<Form, bool> AppliedTitleBarModes = new Dictionary<Form, bool>();
+
+        private static void SetBackColor(Control control, Color color)
+        {
+            if (control.BackColor != color)
+                control.BackColor = color;
+        }
+
+        private static void SetForeColor(Control control, Color color)
+        {
+            if (control.ForeColor != color)
+                control.ForeColor = color;
+        }
+
         private static void ApplyRole(Control control, ThemeRole role, ThemePalette palette)
         {
             switch (role)
             {
                 case ThemeRole.Window:
-                    control.BackColor = palette.Window;
-                    control.ForeColor = palette.Text;
+                    SetBackColor(control, palette.Window);
+                    SetForeColor(control, palette.Text);
                     break;
                 case ThemeRole.Chrome:
-                    control.BackColor = palette.Chrome;
-                    control.ForeColor = palette.Text;
+                    SetBackColor(control, palette.Chrome);
+                    SetForeColor(control, palette.Text);
                     break;
                 case ThemeRole.Card:
-                    control.BackColor = palette.Surface;
-                    control.ForeColor = palette.Text;
+                    SetBackColor(control, palette.Surface);
+                    SetForeColor(control, palette.Text);
                     break;
                 case ThemeRole.Well:
-                    control.BackColor = palette.SurfaceAlt;
-                    control.ForeColor = palette.Text;
+                    SetBackColor(control, palette.SurfaceAlt);
+                    SetForeColor(control, palette.Text);
                     break;
                 case ThemeRole.Heading:
-                    control.ForeColor = palette.Text;
+                    SetForeColor(control, palette.Text);
                     break;
                 default:
-                    control.ForeColor = StatusColor(role);
+                    SetForeColor(control, StatusColor(role));
                     break;
             }
             ApplyInputChrome(control, palette);
@@ -294,8 +309,8 @@ namespace Manager.Controls
             if (control is TextBoxBase || control is ListBox || control is ListView ||
                 control is ComboBox || control is UpDownBase || control is TreeView)
             {
-                control.BackColor = palette.Input;
-                control.ForeColor = palette.Text;
+                SetBackColor(control, palette.Input);
+                SetForeColor(control, palette.Text);
                 ApplyInputChrome(control, palette);
                 return;
             }
@@ -303,7 +318,7 @@ namespace Manager.Controls
             if (control is Label || control is CheckBox || control is RadioButton)
             {
                 // Labels inherit BackColor from their container; only text colour is set.
-                control.ForeColor = palette.Text;
+                SetForeColor(control, palette.Text);
                 return;
             }
 
@@ -323,14 +338,14 @@ namespace Manager.Controls
 
             if (control is SplitContainer)
             {
-                control.BackColor = palette.Window;
+                SetBackColor(control, palette.Window);
                 return;
             }
 
             if (control is SplitterPanel || control is TabPage)
             {
-                control.BackColor = palette.Window;
-                control.ForeColor = palette.Text;
+                SetBackColor(control, palette.Window);
+                SetForeColor(control, palette.Text);
             }
             ApplyInputChrome(control, palette);
         }
@@ -338,13 +353,14 @@ namespace Manager.Controls
         private static void ApplyInputChrome(Control control, ThemePalette palette)
         {
             ComboBox combo = control as ComboBox;
-            if (combo != null)
+            if (combo != null && combo.FlatStyle != FlatStyle.Flat)
                 combo.FlatStyle = FlatStyle.Flat;
 
             if (control is Form)
                 return;
+            ScrollableControl scrollable = control as ScrollableControl;
             if (control is TextBoxBase || control is ListBox || control is ListView ||
-                control is TreeView || control is ScrollableControl)
+                control is TreeView || (scrollable != null && scrollable.AutoScroll))
             {
                 ApplyNativeScrollbars(control);
             }
@@ -423,12 +439,19 @@ namespace Manager.Controls
         {
             if (form == null || !form.IsHandleCreated)
                 return;
+            bool dark = _current.IsDark;
+            bool applied;
+            if (AppliedTitleBarModes.TryGetValue(form, out applied) && applied == dark)
+                return;
             try
             {
-                int value = _current.IsDark ? 1 : 0;
+                int value = dark ? 1 : 0;
                 if (DwmSetWindowAttribute(form.Handle, DwmUseImmersiveDarkMode, ref value, 4) != 0)
                     DwmSetWindowAttribute(form.Handle, DwmUseImmersiveDarkModeLegacy, ref value, 4);
                 SetWindowPos(form.Handle, IntPtr.Zero, 0, 0, 0, 0, SwpFrameChanged);
+                if (!AppliedTitleBarModes.ContainsKey(form))
+                    form.Disposed += delegate { AppliedTitleBarModes.Remove(form); };
+                AppliedTitleBarModes[form] = dark;
             }
             catch (DllNotFoundException) { }
             catch (EntryPointNotFoundException) { }

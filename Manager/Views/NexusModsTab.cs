@@ -93,8 +93,14 @@ namespace Manager.Views
         public event EventHandler AccountRefreshRequested;
 
         private NexusModsService _nexusService;
-        private NexusInstallService _installService = new NexusInstallService();
-        private ManagerSelfUpdateService _managerUpdateService = new ManagerSelfUpdateService();
+        private NexusInstallService _installServiceInstance;
+        private ManagerSelfUpdateService _managerUpdateServiceInstance;
+        private NexusInstallService _installService { get { return _installServiceInstance ?? (_installServiceInstance = new NexusInstallService()); } }
+        private ManagerSelfUpdateService _managerUpdateService { get { return _managerUpdateServiceInstance ?? (_managerUpdateServiceInstance = new ManagerSelfUpdateService()); } }
+        private string _feedStatusText = string.Empty;
+        private string _managerStatusText = string.Empty;
+        private bool _refreshButtonEnabled = true;
+        private bool _checkManagerButtonEnabled = true;
         private AppSettings _settings;
         private NexusAccountStatus _accountStatus;
         private string _managerVersion = string.Empty;
@@ -122,7 +128,7 @@ namespace Manager.Views
         /// <summary>Raised when an Update all or list install queue has finished.</summary>
         public event EventHandler BatchInstallFinished;
 
-        private bool _isDarkMode;
+        private bool _isDarkMode = ManagerTheme.IsDark;
         private bool _developerMode;
         private string _pendingHeaderError;
 
@@ -132,11 +138,6 @@ namespace Manager.Views
         {
             Padding = new Padding(16, 14, 16, 12);
             Name = "NexusModsTab";
-            // Startup requests can finish before the browser is visited.
-            _feedStatusLabel = new Label { Visible = false, UseMnemonic = false };
-            _managerStatusLabel = UiFactory.Text(string.Empty, ThemeRole.Muted, 9f, false);
-            _refreshButton = UiFactory.Button("Refresh", ActionButtonKind.Secondary, null);
-            _checkManagerButton = UiFactory.Button("Check SMM update", ActionButtonKind.Quiet, null);
             if (!deferView)
             {
                 InitializeComponent();
@@ -144,15 +145,36 @@ namespace Manager.Views
             }
         }
 
+        private void SetFeedStatus(string text)
+        {
+            _feedStatusText = text ?? string.Empty;
+            if (_feedStatusLabel != null)
+                _feedStatusLabel.Text = _feedStatusText;
+        }
+
+        private void SetManagerStatus(string text)
+        {
+            _managerStatusText = text ?? string.Empty;
+            if (_managerStatusLabel != null)
+                _managerStatusLabel.Text = _managerStatusText;
+        }
+
+        private void SetRefreshButtonEnabled(bool enabled)
+        {
+            _refreshButtonEnabled = enabled;
+            if (_refreshButton != null)
+                _refreshButton.Enabled = enabled;
+        }
+
+        private void SetCheckManagerButtonEnabled(bool enabled)
+        {
+            _checkManagerButtonEnabled = enabled;
+            if (_checkManagerButton != null)
+                _checkManagerButton.Enabled = enabled;
+        }
+
         protected override void Dispose(bool disposing)
         {
-            if (disposing && _primaryList == null)
-            {
-                _feedStatusLabel.Dispose();
-                _managerStatusLabel.Dispose();
-                _refreshButton.Dispose();
-                _checkManagerButton.Dispose();
-            }
             base.Dispose(disposing);
         }
 
@@ -191,6 +213,8 @@ namespace Manager.Views
             _managerVersion = managerVersion ?? string.Empty;
             if (_detailsPanel != null)
                 _detailsPanel.InstalledModApiVersion = _settings != null ? _settings.InstalledModApiVersion : null;
+            if (_primaryList == null)
+                return;
             RefreshHeaderText();
             RebuildPrimaryList();
             UpdateActionButtons();
@@ -452,6 +476,12 @@ namespace Manager.Views
                 Height = 30
             };
             _searchBox.SetFieldName("Filter Nexus mods");
+            _feedStatusLabel = new Label { Visible = false, UseMnemonic = false, Text = _feedStatusText };
+            _managerStatusLabel = UiFactory.Text(_managerStatusText, ThemeRole.Muted, 9f, false);
+            _refreshButton = UiFactory.Button("Refresh", ActionButtonKind.Secondary, null);
+            _refreshButton.Enabled = _refreshButtonEnabled;
+            _checkManagerButton = UiFactory.Button("Check SMM update", ActionButtonKind.Quiet, null);
+            _checkManagerButton.Enabled = _checkManagerButtonEnabled;
             _refreshButton.Margin = new Padding(0, 0, 6, 0);
             _refreshButton.Anchor = AnchorStyles.Right;
             _toolTip.SetToolTip(_refreshButton, "Reload the Discover feed from Nexus");
@@ -677,34 +707,34 @@ namespace Manager.Views
         {
             if (_settings != null && !_settings.EnableNexusIntegration)
             {
-                _feedStatusLabel.Text = "Discover: disabled";
+                SetFeedStatus("Discover: disabled");
                 EmitActivity("Discover refresh skipped because Nexus features are disabled.");
                 return;
             }
             if (_nexusService == null)
             {
-                _feedStatusLabel.Text = "Discover: unavailable";
+                SetFeedStatus("Discover: unavailable");
                 return;
             }
 
             string domain = GetGameDomain();
             if (string.IsNullOrEmpty(domain))
             {
-                _feedStatusLabel.Text = "Discover: no domain";
+                SetFeedStatus("Discover: no domain");
                 return;
             }
 
             if (!forceRefresh && HasLatestFeedCache(domain))
             {
-                _feedStatusLabel.Text = "Discover: " + _latestFeedCache.Count + " cached";
+                SetFeedStatus("Discover: " + _latestFeedCache.Count + " cached");
                 RebuildPrimaryList();
                 return;
             }
             if (forceRefresh)
                 _nexusService.ClearCachedResponses();
 
-            _feedStatusLabel.Text = "Discover: loading...";
-            _refreshButton.Enabled = false;
+            SetFeedStatus("Discover: loading...");
+            SetRefreshButtonEnabled(false);
             int token = ++_latestRequestToken;
 
             ThreadPool.QueueUserWorkItem(delegate
@@ -720,10 +750,10 @@ namespace Manager.Views
                     {
                         if (token != _latestRequestToken)
                             return;
-                        _refreshButton.Enabled = true;
+                        SetRefreshButtonEnabled(true);
                         if (!string.IsNullOrEmpty(error))
                         {
-                            _feedStatusLabel.Text = "Discover: refresh failed";
+                            SetFeedStatus("Discover: refresh failed");
                             EmitActivity("Discover refresh failed: " + error);
                             if (_detailsPanel != null && _currentMode == NexusViewMode.Discover)
                                 _detailsPanel.ShowMessage("Could not load Discover", error);
@@ -733,7 +763,7 @@ namespace Manager.Views
                         _latestFeedCache = latest ?? new List<NexusRemoteMod>();
                         _latestFeedCacheUtc = DateTime.UtcNow;
                         _latestFeedCacheDomain = domain;
-                        _feedStatusLabel.Text = "Discover: " + _latestFeedCache.Count + " cached";
+                        SetFeedStatus("Discover: " + _latestFeedCache.Count + " cached");
                         EmitActivity("Discover refresh complete: loaded " + _latestFeedCache.Count + " mods.");
                         RebuildPrimaryList();
                     });
@@ -746,24 +776,24 @@ namespace Manager.Views
         {
             if (_settings == null || _nexusService == null || !_settings.EnableNexusIntegration)
             {
-                _managerStatusLabel.Text = "SMM: disabled";
+                SetManagerStatus("SMM: disabled");
                 return;
             }
             if (_settings.ManagerNexusModId <= 0)
             {
-                _managerStatusLabel.Text = "SMM: no manager ID";
+                SetManagerStatus("SMM: no manager ID");
                 return;
             }
 
             string domain = GetGameDomain();
             if (string.IsNullOrEmpty(domain))
             {
-                _managerStatusLabel.Text = "SMM: no domain";
+                SetManagerStatus("SMM: no domain");
                 return;
             }
 
-            _managerStatusLabel.Text = "SMM: checking...";
-            _checkManagerButton.Enabled = false;
+            SetManagerStatus("SMM: checking...");
+            SetCheckManagerButtonEnabled(false);
             if (userInitiated)
                 _nexusService.ClearCachedResponses();
 
@@ -791,16 +821,16 @@ namespace Manager.Views
                 {
                     BeginInvoke((MethodInvoker)delegate
                     {
-                        _checkManagerButton.Enabled = true;
+                        SetCheckManagerButtonEnabled(true);
                         if (!string.IsNullOrEmpty(error))
                         {
-                            _managerStatusLabel.Text = "SMM: check failed";
+                            SetManagerStatus("SMM: check failed");
                             EmitActivity("SMM update check failed: " + error);
                             return;
                         }
                         if (remote == null)
                         {
-                            _managerStatusLabel.Text = "SMM: not found on Nexus";
+                            SetManagerStatus("SMM: not found on Nexus");
                             return;
                         }
 
@@ -811,13 +841,13 @@ namespace Manager.Views
                         string localChannel = FormatReleaseChannelSuffix(_managerVersion);
                         if (comparison < 0 || replacement != null)
                         {
-                            _managerStatusLabel.Text = "SMM: update available (" + remoteVersion + remoteChannel + ")";
+                            SetManagerStatus("SMM: update available (" + remoteVersion + remoteChannel + ")");
                             PromptForManagerUpdate(remote, userInitiated, replacement);
                         }
                         else if (comparison == 0)
-                            _managerStatusLabel.Text = "SMM: current (" + localVersion + localChannel + ")";
+                            SetManagerStatus("SMM: current (" + localVersion + localChannel + ")");
                         else
-                            _managerStatusLabel.Text = "SMM: local build newer than Nexus (" + localVersion + localChannel + ")";
+                            SetManagerStatus("SMM: local build newer than Nexus (" + localVersion + localChannel + ")");
                     });
                 }
                 catch { }
@@ -989,7 +1019,7 @@ namespace Manager.Views
             }
             if (_currentMode == NexusViewMode.Discover)
             {
-                string feed = _feedStatusLabel.Text ?? string.Empty;
+                string feed = _feedStatusText ?? string.Empty;
                 title = "Nothing to show yet";
                 if (!enabled)
                 {
@@ -1841,8 +1871,8 @@ namespace Manager.Views
                 return;
             }
 
-            _checkManagerButton.Enabled = false;
-            _managerStatusLabel.Text = "SMM: resolving update file...";
+            SetCheckManagerButtonEnabled(false);
+            SetManagerStatus("SMM: resolving update file...");
             EmitActivity("Resolving the Sheltered Mod Manager update package.");
 
             ThreadPool.QueueUserWorkItem(delegate
@@ -1916,8 +1946,8 @@ namespace Manager.Views
                     try
                     {
                         System.Diagnostics.Process.Start(authorizationPage);
-                        _checkManagerButton.Enabled = false;
-                        _managerStatusLabel.Text = "SMM: waiting for Nexus authorization...";
+                        SetCheckManagerButtonEnabled(false);
+                        SetManagerStatus("SMM: waiting for Nexus authorization...");
                         EmitActivity("Click Mod Manager Download on Nexus. SMM will continue the manager update automatically.");
                     }
                     catch (Exception ex)
@@ -1950,8 +1980,8 @@ namespace Manager.Views
             string expectedVersion = _pendingManagerUpdateVersion;
             ManagerUpdateArchiveHashExpectation hashExpectation = _pendingManagerUpdateHashExpectation;
             ClearPendingManagerUpdate();
-            _checkManagerButton.Enabled = false;
-            _managerStatusLabel.Text = "SMM: authorization received...";
+            SetCheckManagerButtonEnabled(false);
+            SetManagerStatus("SMM: authorization received...");
             EmitActivity("Nexus authorization received for the manager update.");
 
             ThreadPool.QueueUserWorkItem(delegate
@@ -2086,7 +2116,7 @@ namespace Manager.Views
             {
                 BeginInvoke((MethodInvoker)delegate
                 {
-                    _managerStatusLabel.Text = "SMM: restarting into " + stage.Version + "...";
+                    SetManagerStatus("SMM: restarting into " + stage.Version + "...");
                     EmitActivity("Manager update verified. Restarting SMM.");
                     Application.Exit();
                 });
@@ -2104,7 +2134,7 @@ namespace Manager.Views
                 return;
             }
             _managerUpdateInProgress = true;
-            _checkManagerButton.Enabled = false;
+            SetCheckManagerButtonEnabled(false);
 
             try { System.Diagnostics.Process.Start(remote.GetPageUrl() + "?tab=files"); }
             catch { }
@@ -2118,14 +2148,14 @@ namespace Manager.Views
                 if (dialog.ShowDialog(this) != DialogResult.OK)
                 {
                     _managerUpdateInProgress = false;
-                    _checkManagerButton.Enabled = true;
-                    _managerStatusLabel.Text = "SMM: update available (" + FormatVersion(remote.Version) + ")";
+                    SetCheckManagerButtonEnabled(true);
+                    SetManagerStatus("SMM: update available (" + FormatVersion(remote.Version) + ")");
                     EmitActivity("Manual manager update canceled.");
                     return;
                 }
 
                 string packagePath = dialog.FileName;
-                _managerStatusLabel.Text = "SMM: validating downloaded package...";
+                SetManagerStatus("SMM: validating downloaded package...");
                 ThreadPool.QueueUserWorkItem(delegate
                 {
                     string error;
@@ -2152,7 +2182,7 @@ namespace Manager.Views
                 return;
             try
             {
-                BeginInvoke((MethodInvoker)delegate { _managerStatusLabel.Text = status; });
+                BeginInvoke((MethodInvoker)delegate { SetManagerStatus(status); });
             }
             catch { }
         }
@@ -2165,9 +2195,9 @@ namespace Manager.Views
             {
                 BeginInvoke((MethodInvoker)delegate
                 {
-                    _checkManagerButton.Enabled = true;
+                    SetCheckManagerButtonEnabled(true);
                     _managerUpdateInProgress = false;
-                    _managerStatusLabel.Text = "SMM: update failed";
+                    SetManagerStatus("SMM: update failed");
                     EmitActivity("SMM update failed: " + (message ?? "Unknown error."));
                     ManagerDialog.ShowNotice(this, "Manager update failed",
                         message ?? "Try checking for a Manager update again.");
@@ -2507,20 +2537,20 @@ namespace Manager.Views
                     FormatCountText(CountApiIssues(_installedMods), "compatibility warning") + BuildLastCheckedSuffix();
             ManagerTheme.SetRole(_summaryLabel, string.IsNullOrEmpty(errorMessage) ? ThemeRole.Muted : ThemeRole.Danger);
 
-            if (string.IsNullOrEmpty(_managerStatusLabel.Text))
-                _managerStatusLabel.Text = "SMM: not checked";
+            if (string.IsNullOrEmpty(_managerStatusText))
+                SetManagerStatus("SMM: not checked");
             if (!enabled)
             {
-                _refreshButton.Enabled = false;
-                _checkManagerButton.Enabled = false;
+                SetRefreshButtonEnabled(false);
+                SetCheckManagerButtonEnabled(false);
             }
             else
             {
                 // Background work disables these while it runs; only undo the "features off" state here.
-                if ((_feedStatusLabel.Text ?? string.Empty).IndexOf("loading", StringComparison.OrdinalIgnoreCase) < 0)
-                    _refreshButton.Enabled = true;
-                if (!_managerUpdateInProgress && _managerStatusLabel.Text != "SMM: checking...")
-                    _checkManagerButton.Enabled = true;
+                if ((_feedStatusText ?? string.Empty).IndexOf("loading", StringComparison.OrdinalIgnoreCase) < 0)
+                    SetRefreshButtonEnabled(true);
+                if (!_managerUpdateInProgress && _managerStatusText != "SMM: checking...")
+                    SetCheckManagerButtonEnabled(true);
             }
             RefreshModeButtons();
             UpdateActionButtons();

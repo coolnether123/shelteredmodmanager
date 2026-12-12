@@ -97,7 +97,7 @@ namespace Manager
         {
             if (!_settings.IsGamePathValid)
             {
-                _settingsTab.SetFirstRunActions(false, false);
+                ApplyFirstRunActions(false, false);
                 return;
             }
 
@@ -105,12 +105,12 @@ namespace Manager
             {
                 var backup = new PreUpgradeSaveBackup(Path.GetDirectoryName(_settings.GamePath));
                 var migration = new LegacyInstallMigration(_settings.GamePath);
-                _settingsTab.SetFirstRunActions(backup.HasBackup, migration.FindWrappers().Any(migration.WasImported));
+                ApplyFirstRunActions(backup.HasBackup, migration.FindWrappers().Any(migration.WasImported));
             }
             catch (Exception ex)
             {
                 Trace.TraceWarning("Could not inspect first-run backups: " + ex);
-                _settingsTab.SetFirstRunActions(false, false);
+                ApplyFirstRunActions(false, false);
             }
         }
 

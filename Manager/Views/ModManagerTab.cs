@@ -55,9 +55,11 @@ namespace Manager.Views
         private ModDiscoveryService _discoveryService;
         private LoadOrderService _orderService;
         private NexusModsService _nexusService;
-        private readonly NexusReferenceResolver _nexusResolver = new NexusReferenceResolver();
+        private NexusReferenceResolver _nexusResolverInstance;
         private readonly ModListFileService _listService = new ModListFileService();
-        private readonly NexusInstallService _installService = new NexusInstallService();
+        private NexusInstallService _installServiceInstance;
+        private NexusReferenceResolver _nexusResolver { get { return _nexusResolverInstance ?? (_nexusResolverInstance = new NexusReferenceResolver()); } }
+        private NexusInstallService _installService { get { return _installServiceInstance ?? (_installServiceInstance = new NexusInstallService()); } }
 
         // State
         private AppSettings _settings;
@@ -70,7 +72,7 @@ namespace Manager.Views
         private readonly List<UndoStep> _undo = new List<UndoStep>();
         private string _dismissedProblem;
         private ModListFile _pendingList;
-        private bool _isDarkMode = false;
+        private bool _isDarkMode = ManagerTheme.IsDark;
         private bool _developerMode;
         private Action _pendingAction;
         private string _pendingSelection;
@@ -331,7 +333,7 @@ namespace Manager.Views
             toolbar.ResumeLayout(false);
             listColumn.ResumeLayout(false);
             _layout.ResumeLayout(false);
-            ResumeLayout(true);
+            ResumeLayout(false);
         }
 
         private void WireEvents()
@@ -395,9 +397,38 @@ namespace Manager.Views
             return RefreshMods(true, updateView);
         }
 
-        private int? RefreshMods(bool rediscover, bool updateView = true)
+        internal int? ApplyStartupSnapshot(ManagerStartupPipeline.PrefetchResult prefetch)
         {
-            try { return RefreshModsCore(rediscover, updateView); }
+            if (prefetch == null || _settings == null || !_settings.IsModsPathValid)
+                return RefreshModsAndCountEnabled(updateView: false);
+
+            if (!string.IsNullOrEmpty(prefetch.LoadOrderError))
+            {
+                ShowAction(NoticeKind.Error, prefetch.LoadOrderError, null, null);
+                return null;
+            }
+
+            _allMods = prefetch.AllMods ?? new List<ModItem>();
+            _enabledMods = prefetch.EnabledMods ?? new List<ModItem>();
+            _disabledMods = prefetch.DisabledMods ?? new List<ModItem>();
+            _validation = prefetch.Validation ?? new LoadOrderValidation();
+            ApplyValidationStatuses(_allMods, _enabledMods, _validation);
+
+            _newModIds.Clear();
+            if (prefetch.NewModIds != null)
+            {
+                foreach (string id in prefetch.NewModIds)
+                    _newModIds.Add(id);
+            }
+
+            // Defer Nexus reference mapping until post-paint idle (or Mod Manager first visit)
+            // so startup never resolves Nexus registries before the Game setup window paints.
+            return _enabledMods.Count;
+        }
+
+        private int? RefreshMods(bool rediscover, bool updateView = true, string[] knownOrder = null)
+        {
+            try { return RefreshModsCore(rediscover, updateView, knownOrder); }
             catch (Exception ex)
             {
                 ShowAction(NoticeKind.Error, ex.Message, null, null);
@@ -405,7 +436,7 @@ namespace Manager.Views
             }
         }
 
-        private int? RefreshModsCore(bool rediscover, bool updateView)
+        private int? RefreshModsCore(bool rediscover, bool updateView, string[] knownOrder = null)
         {
             if (_settings == null || !_settings.IsModsPathValid || _discoveryService == null)
                 return null;
@@ -423,7 +454,7 @@ namespace Manager.Views
             List<ModItem> disabled;
             using (ManagerTiming.Phase("read load order"))
             {
-                order = _orderService.ReadOrder(_settings.ModsPath);
+                order = knownOrder ?? _orderService.ReadOrder(_settings.ModsPath);
                 if (_allMods.Count == 0)
                 {
                     enabled = new List<ModItem>();
@@ -442,7 +473,24 @@ namespace Manager.Views
                 validation = enabled.Count == 0 ? new LoadOrderValidation()
                     : _orderService.ValidateOrder(enabled, order, _settings.SkipHarmonyDependencyCheck);
 
-            foreach (var mod in _allMods)
+            ApplyValidationStatuses(_allMods, enabled, validation);
+
+            _enabledMods = enabled;
+            _disabledMods = disabled;
+            _validation = validation;
+            if (rediscover)
+                UpdateNewMods();
+
+            if (updateView)
+                UpdateModView();
+            if (rediscover)
+                RefreshNexusStatusAsync();
+            return enabled.Count;
+        }
+
+        private void ApplyValidationStatuses(List<ModItem> allMods, List<ModItem> enabled, LoadOrderValidation validation)
+        {
+            foreach (var mod in allMods)
             {
                 if (mod.ApiCompatibility.Severity == ApiCompatibilitySeverity.Error)
                 {
@@ -482,18 +530,6 @@ namespace Manager.Views
                     mod.StatusMessage = "Load order may not be optimal";
                 }
             }
-
-            _enabledMods = enabled;
-            _disabledMods = disabled;
-            _validation = validation;
-            if (rediscover)
-                UpdateNewMods();
-
-            if (updateView)
-                UpdateModView();
-            if (rediscover)
-                RefreshNexusStatusAsync();
-            return enabled.Count;
         }
 
         private void UpdateModView()
@@ -617,7 +653,7 @@ namespace Manager.Views
             if (!SaveOrder(next))
                 return;
             PushUndo(previous, description);
-            AfterOrderChanged(description, selectId, true);
+            AfterOrderChanged(description, selectId, true, next.ToArray());
         }
 
         private bool SaveOrder(IList<string> order)
@@ -634,16 +670,11 @@ namespace Manager.Views
             }
         }
 
-        private void AfterOrderChanged(string description, string selectId, bool offerUndo)
+        private void AfterOrderChanged(string description, string selectId, bool offerUndo, string[] knownOrder = null)
         {
-            RefreshMods(false);
             if (!string.IsNullOrEmpty(selectId))
-            {
-                if (_modList != null)
-                    _modList.SelectMod(selectId);
-                else
-                    _pendingSelection = selectId;
-            }
+                _pendingSelection = selectId;
+            RefreshMods(false, true, knownOrder);
             SyncActiveProfile();
             if (!string.IsNullOrEmpty(description))
             {
@@ -1552,7 +1583,7 @@ namespace Manager.Views
             _nexusStateByModId.Clear();
         }
 
-        private void RefreshNexusStatusAsync()
+        internal void RefreshNexusStatusAsync()
         {
             RefreshNexusStatusAsync(false);
         }

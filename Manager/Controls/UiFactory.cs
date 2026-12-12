@@ -27,6 +27,8 @@ namespace Manager.Controls
             };
             if (role != ThemeRole.Default)
                 ManagerTheme.SetRole(label, role);
+            else
+                label.ForeColor = ManagerTheme.Current.Text;
             return label;
         }
 
@@ -203,12 +205,15 @@ namespace Manager.Controls
 
         public static ComboBox ChoiceField(string[] choices)
         {
+            ThemePalette palette = ManagerTheme.Current;
             ComboBox box = new ThemedComboBox
             {
                 Anchor = AnchorStyles.Left | AnchorStyles.Right,
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 FlatStyle = FlatStyle.Flat,
                 Font = ManagerTheme.UiFont(9.5f),
+                BackColor = palette.Input,
+                ForeColor = palette.Text,
                 MaxDropDownItems = 18
             };
             if (choices != null)
