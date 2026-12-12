@@ -164,7 +164,7 @@ namespace ShelteredAPI.Events
             remove { GameTimeTriggerHelper.OnStaggeredTick -= value; }
         }
 
-        private static bool _beforeSaveRaised;
+        private static SaveData _beforeSaveData;
         private static bool _beforeLoadSceneContentsRaised;
         private static bool _afterLoadRaised;
         private static ExplorationManager _partyEventManager;
@@ -209,7 +209,7 @@ namespace ShelteredAPI.Events
 
         internal static void ResetSaveFlags()
         {
-            _beforeSaveRaised = false;
+            _beforeSaveData = null;
             _beforeLoadSceneContentsRaised = false;
             _afterLoadRaised = false;
             SaveBackupService.ClearCurrentSavePass();
@@ -231,11 +231,11 @@ namespace ShelteredAPI.Events
 
         internal static void TryRaiseBeforeSave(SaveManager mgr)
         {
-            if (mgr == null || _beforeSaveRaised)
+            if (mgr == null)
                 return;
 
             SaveData data;
-            if (!TryGetField(mgr, "m_data", out data) || data == null)
+            if (!TryGetField(mgr, "m_data", out data) || data == null || ReferenceEquals(data, _beforeSaveData))
                 return;
 
             SaveManager.SaveType type;
@@ -246,7 +246,9 @@ namespace ShelteredAPI.Events
                 if (SaveRuntimeState.TryBeginSaveOperation(type))
                     SaveRuntimeState.TryGetCurrentSaveOperation(out type, out entry);
             }
-            _beforeSaveRaised = true;
+            // Vanilla allocates a new SaveData for each save and can update
+            // the same scene save more than once.
+            _beforeSaveData = data;
             if (!SaveBackupService.TryBackupCurrentSlotBeforeSave(type, entry))
             {
                 WriteError("[GameEvents] Save cancelled before OnBeforeSave because the target or its backup was unavailable.");

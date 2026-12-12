@@ -42,16 +42,41 @@ internal static class Program
             SaveManager.instance = new SaveManager();
 
             int failures = 0;
+            failures += Run("Each new save dispatches the callback once without a StartSave patch", DispatchSavePasses);
             failures += Run("First expanded-slot save preserves Slot 1 mod data", FirstExpandedSave);
             failures += Run("Restored XML and mod data come from the same save", RestoreMatchingBackup);
             failures += Run("Failed backup stops the save before writing mod data", RejectFailedBackup);
             failures += Run("Immediately load a restored deleted slot", LoadRestoredDeletedSlot);
-            Console.WriteLine($"Save flow contracts: {4 - failures} passed, {failures} failed, 0 skipped.");
+            Console.WriteLine($"Save flow contracts: {5 - failures} passed, {failures} failed, 0 skipped.");
             return failures == 0 ? 0 : 1;
         }
         finally
         {
             Directory.Delete(root, true);
+        }
+    }
+
+    private static void DispatchSavePasses()
+    {
+        int calls = 0;
+        Action<SaveData> count = _ => calls++;
+        GameEvents.OnBeforeSave += count;
+        try
+        {
+            var manager = new SaveManager();
+            GameEvents.TryRaiseBeforeSave(manager);
+            GameEvents.TryRaiseBeforeSave(manager);
+            Require(calls == 1, $"The first save fired {calls} callbacks instead of one.");
+
+            manager.m_data = new SaveData();
+            GameEvents.TryRaiseBeforeSave(manager);
+            GameEvents.TryRaiseBeforeSave(manager);
+            Require(calls == 2, $"Two consecutive saves fired {calls} callbacks instead of two.");
+        }
+        finally
+        {
+            GameEvents.OnBeforeSave -= count;
+            GameEvents.ResetSaveFlags();
         }
     }
 
@@ -137,8 +162,7 @@ internal static class Program
     private static bool Save(int day)
     {
         State.Day = day;
-        GameEvents.ResetSaveFlags();
-        SaveRuntimeState.TryBeginSaveOperation(Transport);
+        SaveManager.instance.m_data = new SaveData();
         GameEvents.TryRaiseBeforeSave(SaveManager.instance);
         return Platform.Save(Transport, SaveXml(day));
     }
