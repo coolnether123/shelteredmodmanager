@@ -114,6 +114,7 @@ $sourcePaths = @(
     'Manager\Core\Services\NexusReleaseClassifier.cs',
     'Manager\Core\Services\NexusVersionComparer.cs',
     'Manager\Core\Services\ArchiveExtraction.cs',
+    'Manager\Core\Services\NetworkSecurityConfig.cs',
     'Manager\Core\Services\ManagerSelfUpdateService.cs'
 ) | ForEach-Object { Join-Path $repoRoot $_ }
 

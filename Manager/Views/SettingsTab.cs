@@ -121,12 +121,21 @@ namespace Manager.Views
         private Timer _saveDebounceTimer;
         private AppSettings _settings;
         private NexusAccountStatus _nexusAccountStatus;
-        private bool _isDarkMode;
+        private bool _isDarkMode = ManagerTheme.IsDark;
         private bool _suppressEvents;
         private bool _showAdvancedNexusOptions;
         private bool _nexusOAuthRegistrationAvailable;
         private ToolTip _helpToolTip;
-        private readonly ManagerBooleanOptionsService _runtimeOptionsService = new ManagerBooleanOptionsService();
+        private ManagerBooleanOptionsService _runtimeOptionsServiceInstance;
+        private ManagerBooleanOptionsService _runtimeOptionsService
+        {
+            get
+            {
+                if (_runtimeOptionsServiceInstance == null)
+                    _runtimeOptionsServiceInstance = new ManagerBooleanOptionsService();
+                return _runtimeOptionsServiceInstance;
+            }
+        }
         private readonly List<CheckBox> _runtimeFeatureCheckBoxes = new List<CheckBox>();
         private IList<ManagerBooleanOptionRecord> _runtimeOptions = new List<ManagerBooleanOptionRecord>();
 
@@ -147,7 +156,8 @@ namespace Manager.Views
                 return;
             _restoreFirstRunButton.Enabled = hasBackup;
             _tidyOldInstallButton.Visible = hasImportedFolders;
-            UpdateDynamicLayout();
+            if (!_initializingView)
+                UpdateDynamicLayout();
         }
 
         protected override void OnLoad(EventArgs e)
@@ -273,7 +283,7 @@ namespace Manager.Views
 
             _darkModeCheckBox = new ThemedCheckBox();
             _darkModeCheckBox.Text = "Dark mode";
-            _darkModeCheckBox.Font = new Font("Segoe UI", 10f);
+            _darkModeCheckBox.Font = ManagerTheme.UiFont(10f);
             _darkModeCheckBox.AutoSize = true;
         }
 
@@ -289,11 +299,11 @@ namespace Manager.Views
 
             _autoCondenseLabel = new Label();
             _autoCondenseLabel.Text = "Organize save slots";
-            _autoCondenseLabel.Font = new Font("Segoe UI", 10f);
+            _autoCondenseLabel.Font = ManagerTheme.UiFont(10f);
             _autoCondenseLabel.AutoSize = true;
 
             _autoCondenseCombo = new ThemedComboBox();
-            _autoCondenseCombo.Font = new Font("Segoe UI", 10f);
+            _autoCondenseCombo.Font = ManagerTheme.UiFont(10f);
             _autoCondenseCombo.Width = 240;
             _autoCondenseCombo.DropDownStyle = ComboBoxStyle.DropDownList;
             _autoCondenseCombo.Items.AddRange(new object[] { "Ask each time", "Always organize", "Never organize" });
@@ -301,11 +311,11 @@ namespace Manager.Views
 
             _saveBackupRetentionLabel = new Label();
             _saveBackupRetentionLabel.Text = "Save backups";
-            _saveBackupRetentionLabel.Font = new Font("Segoe UI", 10f);
+            _saveBackupRetentionLabel.Font = ManagerTheme.UiFont(10f);
             _saveBackupRetentionLabel.AutoSize = true;
 
             _saveBackupRetentionCombo = new ThemedComboBox();
-            _saveBackupRetentionCombo.Font = new Font("Segoe UI", 10f);
+            _saveBackupRetentionCombo.Font = ManagerTheme.UiFont(10f);
             _saveBackupRetentionCombo.DropDownStyle = ComboBoxStyle.DropDownList;
             _saveBackupRetentionCombo.Items.AddRange(new object[] { "Keep limited snapshots", "No automatic backups", "Keep all snapshots" });
             _saveBackupRetentionCombo.SelectedIndex = 0;
@@ -313,11 +323,11 @@ namespace Manager.Views
 
             _saveBackupRetentionCountLabel = new Label();
             _saveBackupRetentionCountLabel.Text = "Backups per save";
-            _saveBackupRetentionCountLabel.Font = new Font("Segoe UI", 10f);
+            _saveBackupRetentionCountLabel.Font = ManagerTheme.UiFont(10f);
             _saveBackupRetentionCountLabel.AutoSize = true;
 
             _saveBackupRetentionCountNumeric = new ThemedNumericUpDown();
-            _saveBackupRetentionCountNumeric.Font = new Font("Segoe UI", 10f);
+            _saveBackupRetentionCountNumeric.Font = ManagerTheme.UiFont(10f);
             _saveBackupRetentionCountNumeric.Minimum = 1;
             _saveBackupRetentionCountNumeric.Maximum = 999;
             _saveBackupRetentionCountNumeric.Value = AppSettings.DefaultSaveBackupRetention;
@@ -360,7 +370,7 @@ namespace Manager.Views
             var checkBox = new ThemedCheckBox
             {
                 Text = text,
-                Font = new Font("Segoe UI", 10f),
+                Font = ManagerTheme.UiFont(10f),
                 AutoSize = true
             };
             _helpToolTip.SetToolTip(checkBox, tooltip);
@@ -380,12 +390,12 @@ namespace Manager.Views
 
             _enableNexusCheckBox = new ThemedCheckBox();
             _enableNexusCheckBox.Text = "Enable Nexus features";
-            _enableNexusCheckBox.Font = new Font("Segoe UI", 10f);
+            _enableNexusCheckBox.Font = ManagerTheme.UiFont(10f);
             _enableNexusCheckBox.AutoSize = true;
 
             _nexusOAuthSignInButton = new ActionButton { Kind = ActionButtonKind.Primary };
             _nexusOAuthSignInButton.Text = "Sign in to Nexus";
-            _nexusOAuthSignInButton.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            _nexusOAuthSignInButton.Font = ManagerTheme.UiFont(9f, FontStyle.Bold);
             _nexusOAuthSignInButton.Size = new Size(150, 29);
             _nexusOAuthSignInButton.FlatStyle = FlatStyle.Flat;
             _nexusOAuthSignInButton.Cursor = Cursors.Hand;
@@ -393,13 +403,13 @@ namespace Manager.Views
 
             _nexusOAuthSignOutButton = new ActionButton { Kind = ActionButtonKind.Secondary };
             _nexusOAuthSignOutButton.Text = "Sign out";
-            _nexusOAuthSignOutButton.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            _nexusOAuthSignOutButton.Font = ManagerTheme.UiFont(9f, FontStyle.Bold);
             _nexusOAuthSignOutButton.Size = new Size(95, 29);
             _nexusOAuthSignOutButton.FlatStyle = FlatStyle.Flat;
             _nexusOAuthSignOutButton.Cursor = Cursors.Hand;
 
             _nexusOAuthStatusLabel = new Label();
-            _nexusOAuthStatusLabel.Font = new Font("Segoe UI", 8.5f);
+            _nexusOAuthStatusLabel.Font = ManagerTheme.UiFont(8.5f);
             _nexusOAuthStatusLabel.AutoSize = false;
             _nexusOAuthStatusLabel.Size = new Size(680, 35);
             _nexusOAuthStatusLabel.Text = "Nexus sign-in is not available yet.";
@@ -407,7 +417,7 @@ namespace Manager.Views
             _nexusApiKeyTextBox = new ThemedTextBox
             {
                 Width = 280,
-                Font = new Font("Segoe UI", 10f),
+                Font = ManagerTheme.UiFont(10f),
                 UseSystemPasswordChar = true,
                 AccessibleName = "Personal Nexus API key"
             };
@@ -415,7 +425,7 @@ namespace Manager.Views
             {
                 Text = "Get your personal API key from Nexus Mods",
                 AutoSize = true,
-                Font = new Font("Segoe UI", 9f)
+                Font = ManagerTheme.UiFont(9f)
             };
             _nexusApiKeyPageLink.LinkClicked += delegate
             {
@@ -428,13 +438,13 @@ namespace Manager.Views
             _nexusApiKeyTextBox.TextChanged += delegate { UpdateNexusOAuthControls(); };
 
             _nexusAccountSummaryLabel = new Label();
-            _nexusAccountSummaryLabel.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            _nexusAccountSummaryLabel.Font = ManagerTheme.UiFont(9f, FontStyle.Bold);
             _nexusAccountSummaryLabel.AutoSize = false;
             _nexusAccountSummaryLabel.Size = new Size(680, 22);
             _nexusAccountSummaryLabel.Text = "Nexus account: not checked.";
 
             _nexusDownloadSummaryLabel = new Label();
-            _nexusDownloadSummaryLabel.Font = new Font("Segoe UI", 9f);
+            _nexusDownloadSummaryLabel.Font = ManagerTheme.UiFont(9f);
             _nexusDownloadSummaryLabel.AutoSize = false;
             _nexusDownloadSummaryLabel.Size = new Size(680, 38);
             _nexusDownloadSummaryLabel.Text = "Browse mods and check for updates without signing in. Sign in to install mods from Nexus. Nexus may ask you to approve individual downloads.";
@@ -443,13 +453,13 @@ namespace Manager.Views
             // changes which Nexus files surface as available updates.
             _includeNexusPrereleaseCheckBox = new ThemedCheckBox();
             _includeNexusPrereleaseCheckBox.Text = "Include Nexus prereleases when checking for updates";
-            _includeNexusPrereleaseCheckBox.Font = new Font("Segoe UI", 10f);
+            _includeNexusPrereleaseCheckBox.Font = ManagerTheme.UiFont(10f);
             _includeNexusPrereleaseCheckBox.AutoSize = true;
             _helpToolTip.SetToolTip(_includeNexusPrereleaseCheckBox, "Also inspect Nexus file versions so beta/prerelease uploads can appear as updates.");
 
             _nexusAdvancedToggleLink = new ThemedLinkLabel();
             _nexusAdvancedToggleLink.Text = "Show advanced Nexus options";
-            _nexusAdvancedToggleLink.Font = new Font("Segoe UI", 9f);
+            _nexusAdvancedToggleLink.Font = ManagerTheme.UiFont(9f);
             _nexusAdvancedToggleLink.AutoSize = true;
             _helpToolTip.SetToolTip(_nexusAdvancedToggleLink, "Show Nexus settings for advanced users.");
 
@@ -461,23 +471,23 @@ namespace Manager.Views
 
             _nexusDomainLabel = new Label();
             _nexusDomainLabel.Text = "Game Domain:";
-            _nexusDomainLabel.Font = new Font("Segoe UI", 9f);
+            _nexusDomainLabel.Font = ManagerTheme.UiFont(9f);
             _nexusDomainLabel.AutoSize = true;
             _nexusDomainLabel.Location = new Point(12, 12);
 
             _nexusDomainTextBox = new ThemedTextBox();
-            _nexusDomainTextBox.Font = new Font("Segoe UI", 9f);
+            _nexusDomainTextBox.Font = ManagerTheme.UiFont(9f);
             _nexusDomainTextBox.Location = new Point(130, 9);
             _nexusDomainTextBox.Width = 170;
 
             _managerNexusModIdLabel = new Label();
             _managerNexusModIdLabel.Text = "Manager Mod ID:";
-            _managerNexusModIdLabel.Font = new Font("Segoe UI", 9f);
+            _managerNexusModIdLabel.Font = ManagerTheme.UiFont(9f);
             _managerNexusModIdLabel.AutoSize = true;
             _managerNexusModIdLabel.Location = new Point(12, 44);
 
             _managerNexusModIdTextBox = new ThemedTextBox();
-            _managerNexusModIdTextBox.Font = new Font("Segoe UI", 9f);
+            _managerNexusModIdTextBox.Font = ManagerTheme.UiFont(9f);
             _managerNexusModIdTextBox.Location = new Point(130, 41);
             _managerNexusModIdTextBox.Width = 170;
 
@@ -504,7 +514,7 @@ namespace Manager.Views
 
             _runtimeFeaturesRefreshButton = new ActionButton { Kind = ActionButtonKind.Quiet };
             _runtimeFeaturesRefreshButton.Text = "Refresh";
-            _runtimeFeaturesRefreshButton.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            _runtimeFeaturesRefreshButton.Font = ManagerTheme.UiFont(8.5f, FontStyle.Bold);
             _runtimeFeaturesRefreshButton.Size = new Size(82, 27);
             _runtimeFeaturesRefreshButton.FlatStyle = FlatStyle.Flat;
             _runtimeFeaturesRefreshButton.Cursor = Cursors.Hand;
@@ -515,7 +525,7 @@ namespace Manager.Views
 
             _runtimeFeaturesEmptyLabel = new Label();
             _runtimeFeaturesEmptyLabel.Text = "No runtime feature toggles have been registered yet. Launch the game once to let ModAPI create them.";
-            _runtimeFeaturesEmptyLabel.Font = new Font("Segoe UI", 9f);
+            _runtimeFeaturesEmptyLabel.Font = ManagerTheme.UiFont(9f);
             _runtimeFeaturesEmptyLabel.AutoSize = false;
             _runtimeFeaturesEmptyLabel.Size = new Size(660, 36);
             _runtimeFeaturesEmptyLabel.Location = new Point(12, 12);
@@ -536,25 +546,25 @@ namespace Manager.Views
 
             _devSettingsGroup = new GroupBox();
             _devSettingsGroup.Text = "Developer options";
-            _devSettingsGroup.Font = new Font("Segoe UI", 10f);
+            _devSettingsGroup.Font = ManagerTheme.UiFont(10f);
             _devSettingsGroup.Size = new Size(500, 160);
             _devSettingsGroup.Visible = false;
 
             _verboseLoggingCheckBox = new ThemedCheckBox();
             _verboseLoggingCheckBox.Text = "Debug logging";
-            _verboseLoggingCheckBox.Font = new Font("Segoe UI", 10f);
+            _verboseLoggingCheckBox.Font = ManagerTheme.UiFont(10f);
             _verboseLoggingCheckBox.AutoSize = true;
             _verboseLoggingCheckBox.Location = new Point(15, 25);
 
             _debugLogScopeLabel = new Label();
             _debugLogScopeLabel.Text = "Debug scope";
-            _debugLogScopeLabel.Font = new Font("Segoe UI", 9f);
+            _debugLogScopeLabel.Font = ManagerTheme.UiFont(9f);
             _debugLogScopeLabel.AutoSize = true;
             _debugLogScopeLabel.Location = new Point(35, 57);
 
             _debugLogScopeCombo = new ThemedComboBox();
             _debugLogScopeCombo.DropDownStyle = ComboBoxStyle.DropDownList;
-            _debugLogScopeCombo.Font = new Font("Segoe UI", 9f);
+            _debugLogScopeCombo.Font = ManagerTheme.UiFont(9f);
             _debugLogScopeCombo.Items.Add("Mod logs only");
             _debugLogScopeCombo.Items.Add("All logs");
             _debugLogScopeCombo.SelectedIndex = 0;
@@ -564,13 +574,13 @@ namespace Manager.Views
 
             _skipHarmonyCheckBox = new ThemedCheckBox();
             _skipHarmonyCheckBox.Text = "Skip Harmony dependency check";
-            _skipHarmonyCheckBox.Font = new Font("Segoe UI", 10f);
+            _skipHarmonyCheckBox.Font = ManagerTheme.UiFont(10f);
             _skipHarmonyCheckBox.AutoSize = true;
             _skipHarmonyCheckBox.Location = new Point(15, 88);
 
             _ignoreOrderCheckBox = new ThemedCheckBox();
             _ignoreOrderCheckBox.Text = "Ignore load order checks";
-            _ignoreOrderCheckBox.Font = new Font("Segoe UI", 10f);
+            _ignoreOrderCheckBox.Font = ManagerTheme.UiFont(10f);
             _ignoreOrderCheckBox.AutoSize = true;
             _ignoreOrderCheckBox.Location = new Point(15, 118);
 
@@ -587,7 +597,7 @@ namespace Manager.Views
         {
             _resetButton = new ActionButton { Kind = ActionButtonKind.Secondary };
             _resetButton.Text = "Reset to defaults";
-            _resetButton.Font = new Font("Segoe UI", 10f);
+            _resetButton.Font = ManagerTheme.UiFont(10f);
             _resetButton.Size = new Size(140, 35);
             _resetButton.FlatStyle = FlatStyle.Flat;
 

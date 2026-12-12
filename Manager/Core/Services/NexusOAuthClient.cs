@@ -66,6 +66,7 @@ namespace Manager.Core.Services
             try
             {
                 byte[] body = Encoding.UTF8.GetBytes(NexusOAuthProtocol.BuildFormEncoded(fields));
+                NetworkSecurityConfig.EnsureConfigured();
                 var request = (HttpWebRequest)WebRequest.Create(_tokenEndpoint);
                 request.Method = "POST";
                 request.ContentType = "application/x-www-form-urlencoded";

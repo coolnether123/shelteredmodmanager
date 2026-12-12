@@ -22,7 +22,16 @@ namespace Manager.Core.Services
         private readonly INexusCredentialProvider _credentialProvider;
         private readonly NexusRateLimitTracker _rateLimits;
         private readonly string _endpoint;
-        private readonly JavaScriptSerializer _serializer = new JavaScriptSerializer();
+        private JavaScriptSerializer _serializerInstance;
+        private JavaScriptSerializer _serializer
+        {
+            get
+            {
+                if (_serializerInstance == null)
+                    _serializerInstance = new JavaScriptSerializer();
+                return _serializerInstance;
+            }
+        }
 
         internal NexusGraphQlClient(INexusCredentialProvider credentialProvider)
             : this(credentialProvider, new NexusRateLimitTracker(), Endpoint)
@@ -64,6 +73,7 @@ namespace Manager.Core.Services
                 if (!_rateLimits.TryAcquire(credentialScope, out rateLimitLease, out rateLimitMessage))
                     return new NexusGraphQlResponse { ErrorMessage = rateLimitMessage };
 
+                NetworkSecurityConfig.EnsureConfigured();
                 var request = (HttpWebRequest)WebRequest.Create(_endpoint);
                 request.Method = "POST";
                 request.ContentType = "application/json";

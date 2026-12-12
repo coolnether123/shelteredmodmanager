@@ -2,8 +2,6 @@ using Smm.Saves;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Text;
-using System.Web.Script.Serialization;
 using System.Xml;
 using Manager.Core.Models;
 
@@ -71,8 +69,7 @@ namespace Manager.Core.Services
             {
                 byte[] encrypted = File.ReadAllBytes(path);
                 byte[] decrypted = Decrypt(encrypted);
-                string xmlContent = Encoding.UTF8.GetString(decrypted);
-                return ParseSaveXml(xmlContent, decrypted, slot, false);
+                return ParseSaveXml(decrypted, slot, false);
             }
             catch { return null; }
         }
@@ -82,13 +79,10 @@ namespace Manager.Core.Services
             try
             {
                 byte[] bytes = File.ReadAllBytes(path);
-                using (var reader = new StreamReader(new MemoryStream(bytes)))
-                {
-                    var save = ParseSaveXml(reader.ReadToEnd(), bytes, slot, true);
-                    if (!string.IsNullOrEmpty(save.AutoLoadIdentity))
-                        save.AutoLoadIdentity = ReadCustomLineage(Path.GetDirectoryName(path)) ?? save.AutoLoadIdentity;
-                    return save;
-                }
+                var save = ParseSaveXml(bytes, slot, true);
+                if (save != null && !string.IsNullOrEmpty(save.AutoLoadIdentity))
+                    save.AutoLoadIdentity = ReadCustomLineage(Path.GetDirectoryName(path)) ?? save.AutoLoadIdentity;
+                return save;
             }
             catch { return null; }
         }
@@ -101,10 +95,10 @@ namespace Manager.Core.Services
                 if (!file.Exists || file.Length > 4096)
                     return null;
 
-                var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(file.FullName));
+                var data = SimpleJsonParser.ParseObject(File.ReadAllText(file.FullName));
                 object schema;
                 object lineage;
-                if (data == null || !data.TryGetValue("schemaVersion", out schema) || !Equals(schema, 1)
+                if (data == null || !data.TryGetValue("schemaVersion", out schema) || !(schema is long && (long)schema == 1L)
                     || !data.TryGetValue("lineageId", out lineage))
                     return null;
                 return AutoLoadSaveIdentity.FromLineage(lineage as string);
@@ -115,36 +109,82 @@ namespace Manager.Core.Services
             }
         }
 
-        private SaveSlotInfo ParseSaveXml(string xmlContent, byte[] bytes, int slot, bool isCustom)
+        private SaveSlotInfo ParseSaveXml(byte[] bytes, int slot, bool isCustom)
         {
             try
             {
-                // We use a simplified XML parsing or regex to avoid issues with fragmented XML if any
-                // But SaveData.xml should be valid XML.
                 var info = new SaveSlotInfo { AbsoluteSlot = slot, IsCustom = isCustom };
-                
-                XmlDocument doc = new XmlDocument();
-                // Sheltered XML usually has a root element like <SaveData>
-                doc.LoadXml(xmlContent);
+                bool foundSaveInfo = false;
+                bool inRoot = false;
+                bool inSaveInfo = false;
 
-                // Replicating SaveData.cs extraction logic
-                // The fields are under root/SaveInfo
-                XmlNode infoNode = doc.SelectSingleNode("/root/SaveInfo");
-                if (infoNode != null)
+                var settings = new XmlReaderSettings
                 {
-                    info.FamilyName = infoNode.SelectSingleNode("familyName")?.InnerText ?? "Unknown";
-                    
-                    string daysStr = infoNode.SelectSingleNode("daysSurvived")?.InnerText;
-                    if (int.TryParse(daysStr, out int days)) info.DaysSurvived = days;
-                    
-                    info.SaveTime = infoNode.SelectSingleNode("timestamp")?.InnerText ?? "Unknown";
+                    IgnoreComments = true,
+                    IgnoreWhitespace = true,
+                    ProhibitDtd = true
+                };
+                using (var ms = new MemoryStream(bytes, false))
+                using (var reader = XmlReader.Create(ms, settings))
+                {
+                    bool hasNode = reader.Read();
+                    while (hasNode)
+                    {
+                        if (reader.NodeType == XmlNodeType.Element)
+                        {
+                            if (reader.Depth == 0 && reader.Name == "root")
+                            {
+                                inRoot = true;
+                            }
+                            else if (inRoot && reader.Depth == 1 && reader.Name == "SaveInfo")
+                            {
+                                foundSaveInfo = true;
+                                inSaveInfo = !reader.IsEmptyElement;
+                                if (!inSaveInfo)
+                                    break;
+                            }
+                            else if (inSaveInfo && reader.Depth == 2)
+                            {
+                                string name = reader.Name;
+                                if (name == "familyName")
+                                {
+                                    info.FamilyName = reader.ReadElementContentAsString() ?? "Unknown";
+                                    hasNode = !reader.EOF;
+                                    continue;
+                                }
+                                if (name == "daysSurvived")
+                                {
+                                    string daysStr = reader.ReadElementContentAsString();
+                                    int days;
+                                    if (int.TryParse(daysStr, out days)) info.DaysSurvived = days;
+                                    hasNode = !reader.EOF;
+                                    continue;
+                                }
+                                if (name == "timestamp")
+                                {
+                                    info.SaveTime = reader.ReadElementContentAsString() ?? "Unknown";
+                                    hasNode = !reader.EOF;
+                                    continue;
+                                }
+                            }
+                        }
+                        else if (reader.NodeType == XmlNodeType.EndElement && inSaveInfo && reader.Depth == 1 && reader.Name == "SaveInfo")
+                        {
+                            break;
+                        }
+                        hasNode = reader.Read();
+                    }
                 }
 
-                if (infoNode != null)
+                if (foundSaveInfo)
+                {
+                    if (string.IsNullOrEmpty(info.FamilyName)) info.FamilyName = "Unknown";
+                    if (string.IsNullOrEmpty(info.SaveTime)) info.SaveTime = "Unknown";
                     info.AutoLoadIdentity = AutoLoadSaveIdentity.Compute(bytes);
+                }
                 return info;
             }
-            catch 
+            catch
             {
                 // Fallback for corrupt or weird XML
                 return new SaveSlotInfo { AbsoluteSlot = slot, IsCustom = isCustom, FamilyName = "Corrupt/Unreadable" };

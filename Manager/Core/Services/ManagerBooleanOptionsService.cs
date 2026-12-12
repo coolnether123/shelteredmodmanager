@@ -1,8 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
-using System.Web.Script.Serialization;
+using System.Text;
 using ModAPI.Core;
 using ShelteredModManager.Shared.ScenarioEditor;
 
@@ -77,7 +78,7 @@ namespace Manager.Core.Services
                 if (File.Exists(_optionsPath))
                 {
                     string json = File.ReadAllText(_optionsPath);
-                    ManagerBooleanOptionsFile file = new JavaScriptSerializer().Deserialize<ManagerBooleanOptionsFile>(json);
+                    ManagerBooleanOptionsFile file = ParseOptionsFile(json);
                     if (file != null)
                     {
                         ManagerBooleanOptionPolicy.Normalize(file);
@@ -101,13 +102,82 @@ namespace Manager.Core.Services
                 ManagerBooleanOptionPolicy.Normalize(file);
                 string dir = Path.GetDirectoryName(_optionsPath);
                 if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-                string json = new JavaScriptSerializer().Serialize(file);
+                string json = SerializeOptionsFile(file);
                 AtomicFile.WriteAllText(_optionsPath, json);
             }
             catch (Exception ex)
             {
                 throw new IOException("Runtime manager options could not be saved.", ex);
             }
+        }
+
+        private static ManagerBooleanOptionsFile ParseOptionsFile(string json)
+        {
+            Dictionary<string, object> root = SimpleJsonParser.ParseObject(json);
+            var file = new ManagerBooleanOptionsFile();
+            object verObj;
+            if (root.TryGetValue("version", out verObj) && verObj != null)
+                file.version = SimpleJsonParser.GetInt32(root, "version");
+
+            object booleansObj;
+            if (root.TryGetValue("booleans", out booleansObj) && booleansObj != null)
+            {
+                var list = booleansObj as List<object>;
+                if (list == null)
+                    throw new InvalidDataException("Expected 'booleans' to be a JSON array.");
+                var records = new List<ManagerBooleanOptionRecord>(list.Count);
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var item = list[i] as Dictionary<string, object>;
+                    if (item == null)
+                        continue;
+                    records.Add(new ManagerBooleanOptionRecord
+                    {
+                        id = SimpleJsonParser.GetString(item, "id"),
+                        owner = SimpleJsonParser.GetString(item, "owner"),
+                        label = SimpleJsonParser.GetString(item, "label"),
+                        description = SimpleJsonParser.GetString(item, "description"),
+                        value = SimpleJsonParser.GetBool(item, "value"),
+                        defaultValue = SimpleJsonParser.GetBool(item, "defaultValue"),
+                        requiresRestart = SimpleJsonParser.GetBool(item, "requiresRestart"),
+                        sortOrder = SimpleJsonParser.GetInt32(item, "sortOrder")
+                    });
+                }
+                file.booleans = records.ToArray();
+            }
+            return file;
+        }
+
+        private static string SerializeOptionsFile(ManagerBooleanOptionsFile file)
+        {
+            var sb = new StringBuilder(512);
+            sb.Append("{\"version\":");
+            sb.Append(file.version.ToString(CultureInfo.InvariantCulture));
+            sb.Append(",\"booleans\":[");
+            ManagerBooleanOptionRecord[] items = file.booleans ?? new ManagerBooleanOptionRecord[0];
+            for (int i = 0; i < items.Length; i++)
+            {
+                if (i > 0) sb.Append(',');
+                ManagerBooleanOptionRecord r = items[i];
+                if (r == null) { sb.Append("null"); continue; }
+                sb.Append("{\"id\":"); AppendNullableString(sb, r.id);
+                sb.Append(",\"owner\":"); AppendNullableString(sb, r.owner);
+                sb.Append(",\"label\":"); AppendNullableString(sb, r.label);
+                sb.Append(",\"description\":"); AppendNullableString(sb, r.description);
+                sb.Append(",\"value\":"); sb.Append(r.value ? "true" : "false");
+                sb.Append(",\"defaultValue\":"); sb.Append(r.defaultValue ? "true" : "false");
+                sb.Append(",\"requiresRestart\":"); sb.Append(r.requiresRestart ? "true" : "false");
+                sb.Append(",\"sortOrder\":"); sb.Append(r.sortOrder.ToString(CultureInfo.InvariantCulture));
+                sb.Append('}');
+            }
+            sb.Append("]}");
+            return sb.ToString();
+        }
+
+        private static void AppendNullableString(StringBuilder sb, string value)
+        {
+            if (value == null) sb.Append("null");
+            else SimpleJsonParser.AppendEscapedString(sb, value);
         }
 
         private static string ResolveBinDirectory()

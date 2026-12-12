@@ -198,6 +198,9 @@
     <Compile Include="Core\Services\DuplicateModGuard.cs" />
     <Compile Include="Core\Services\LoadOrderService.cs" />
     <Compile Include="Core\Services\AtomicFile.cs" />
+    <Compile Include="Core\Services\SimpleJsonParser.cs" />
+    <Compile Include="Core\Services\NetworkSecurityConfig.cs" />
+    <Compile Include="Core\Services\ManagerStartupPipeline.cs" />
     <Compile Include="Core\Services\ContentWorkshopIds.cs" />
     <Compile Include="Core\Services\CrashReportService.cs" />
     <Compile Include="Core\Services\ModListFileService.cs" />

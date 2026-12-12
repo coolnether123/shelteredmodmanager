@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Web.Script.Serialization;
 using Manager.Core.Models;
 
 namespace Manager.Core.Services
@@ -36,11 +35,11 @@ namespace Manager.Core.Services
                     return new string[0];
 
                 string json = File.ReadAllText(orderPath);
-                var serializer = new JavaScriptSerializer();
-                var data = serializer.Deserialize<LoadOrderData>(json);
+                var root = SimpleJsonParser.ParseObject(json);
+                string[] order = SimpleJsonParser.GetStringArray(root, "order");
 
-                if (data != null && data.order != null)
-                    return data.order;
+                if (order != null)
+                    return order;
                 throw new InvalidDataException("The load order has no order array.");
             }
             catch (Exception ex)
@@ -60,16 +59,13 @@ namespace Manager.Core.Services
                 
                 DuplicateModGuard.Shared.Scan(modsPath, true);
                 var orderList = new List<string>(modIds);
-                var data = new LoadOrderData();
-                data.order = orderList.ToArray();
-                
-                var serializer = new JavaScriptSerializer();
-                string json = serializer.Serialize(data);
+                string[] orderArray = orderList.ToArray();
+                string json = SimpleJsonParser.SerializeStringArrayObject("order", orderArray);
                 
                 AtomicFile.WriteAllText(orderPath, json);
                 
                 if (OrderChanged != null)
-                    OrderChanged(data.order);
+                    OrderChanged(orderArray);
             }
             catch (Exception ex)
             {
@@ -362,13 +358,13 @@ namespace Manager.Core.Services
                         if (skipHarmony && errorMsg.ToLowerInvariant().Contains("harmony"))
                             continue;
 
-                        var match = System.Text.RegularExpressions.Regex.Match(errorMsg, @"^Mod '([^']*)'");
-                        if (match.Success)
+                        string modId = ExtractLeadingQuotedModId(errorMsg);
+                        if (modId != null)
                         {
-                            validation.HardIssueModIds.Add(match.Groups[1].Value);
+                            validation.HardIssueModIds.Add(modId);
                             validation.MissingDependencies.Add(errorMsg);
                             var problem = new DependencyProblem();
-                            problem.ModId = match.Groups[1].Value;
+                            problem.ModId = modId;
                             problem.DependencyId = dependencyId;
                             problem.NeedsNewerVersion = errorMsg.IndexOf(" requires dependency ", StringComparison.Ordinal) >= 0;
                             validation.DependencyProblems.Add(problem);
@@ -558,8 +554,28 @@ namespace Manager.Core.Services
         /// <summary>The mod ID at the start of a rule such as "coolnether123.lifespan >= 1.2".</summary>
         internal static string RuleId(string rule)
         {
-            var match = System.Text.RegularExpressions.Regex.Match(rule ?? string.Empty, @"^\s*([A-Za-z0-9_.-]+)");
-            return match.Success ? match.Groups[1].Value.ToLowerInvariant() : null;
+            if (string.IsNullOrEmpty(rule))
+                return null;
+            int i = 0;
+            while (i < rule.Length && char.IsWhiteSpace(rule[i]))
+                i++;
+            int start = i;
+            while (i < rule.Length && IsModIdChar(rule[i]))
+                i++;
+            return i > start ? rule.Substring(start, i - start).ToLowerInvariant() : null;
+        }
+
+        private static bool IsModIdChar(char c)
+        {
+            return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-';
+        }
+
+        private static string ExtractLeadingQuotedModId(string message)
+        {
+            if (string.IsNullOrEmpty(message) || !message.StartsWith("Mod '", StringComparison.Ordinal))
+                return null;
+            int end = message.IndexOf('\'', 5);
+            return end >= 5 ? message.Substring(5, end - 5) : null;
         }
 
         // SMM ships Harmony (SMM\bin\0Harmony.dll) and shares it with every mod,
@@ -580,10 +596,26 @@ namespace Manager.Core.Services
 
         private static string ExtractDependencyId(string message)
         {
-            var match = System.Text.RegularExpressions.Regex.Match(
-                message ?? string.Empty,
-                @"(?:missing hard dependency: '|requires dependency ')([^']+)'");
-            return match.Success ? match.Groups[1].Value : string.Empty;
+            if (string.IsNullOrEmpty(message))
+                return string.Empty;
+
+            const string missingPrefix = "missing hard dependency: '";
+            int start = message.IndexOf(missingPrefix, StringComparison.Ordinal);
+            if (start >= 0)
+            {
+                start += missingPrefix.Length;
+            }
+            else
+            {
+                const string requiresPrefix = "requires dependency '";
+                start = message.IndexOf(requiresPrefix, StringComparison.Ordinal);
+                if (start < 0)
+                    return string.Empty;
+                start += requiresPrefix.Length;
+            }
+
+            int end = message.IndexOf('\'', start);
+            return end > start ? message.Substring(start, end - start) : string.Empty;
         }
 
         // Internal JSON model

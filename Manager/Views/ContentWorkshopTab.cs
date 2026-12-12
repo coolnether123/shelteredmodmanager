@@ -26,10 +26,18 @@ namespace Manager.Views
         internal const string ExampleModId = "com.author.newcontent";
 
         private static readonly Regex IssuePathPattern = new Regex(
-            @"^(items|recipes)\[(\d+)\](?:\.([A-Za-z]+)(?:\.([A-Za-z]+))?)?",
-            RegexOptions.Compiled);
+            @"^(items|recipes)\[(\d+)\](?:\.([A-Za-z]+)(?:\.([A-Za-z]+))?)?");
 
-        private readonly ContentWorkshopProjectService _service;
+        private ContentWorkshopProjectService _serviceInstance;
+        private ContentWorkshopProjectService _service
+        {
+            get
+            {
+                if (_serviceInstance == null)
+                    _serviceInstance = new ContentWorkshopProjectService();
+                return _serviceInstance;
+            }
+        }
         private ContentWorkshopProject _project;
         private string _modsPath;
         private bool _loading;
@@ -51,7 +59,16 @@ namespace Manager.Views
             new Dictionary<string, Image>(StringComparer.OrdinalIgnoreCase);
 
         // Names shown in item pickers: this pack's items, then base-game items.
-        private readonly ItemCatalog _itemCatalog = new ItemCatalog();
+        private ItemCatalog _itemCatalogInstance;
+        private ItemCatalog _itemCatalog
+        {
+            get
+            {
+                if (_itemCatalogInstance == null)
+                    _itemCatalogInstance = new ItemCatalog();
+                return _itemCatalogInstance;
+            }
+        }
 
         // Until a pack is first exported or installed, IDs follow the names people
         // type, so nobody has to invent dotted identifiers. Opened projects start
@@ -66,12 +83,12 @@ namespace Manager.Views
         public event EventHandler DirtyStateChanged;
 
         public ContentWorkshopTab()
-            : this(new ContentWorkshopProjectService())
+            : this(new ContentWorkshopProjectService(), false)
         {
         }
 
         internal ContentWorkshopTab(bool deferView)
-            : this(new ContentWorkshopProjectService(), deferView)
+            : this(null, deferView)
         {
         }
 
@@ -82,7 +99,7 @@ namespace Manager.Views
 
         private ContentWorkshopTab(ContentWorkshopProjectService service, bool deferView)
         {
-            _service = service;
+            _serviceInstance = service;
             if (!deferView)
             {
                 InitializeView();
@@ -148,6 +165,8 @@ namespace Manager.Views
 
         public void ApplyTheme(bool isDark)
         {
+            if (_startView == null)
+                return;
             ApplyWorkshopTheme();
         }
 
@@ -1428,8 +1447,7 @@ namespace Manager.Views
         }
 
         private static readonly Regex MaterialPathPattern = new Regex(
-            @"^(items|recipes)\[(\d+)\]\.(?:(recycling|ingredients)\[(\d+)\]\.itemId|(resultItemId))$",
-            RegexOptions.Compiled);
+            @"^(items|recipes)\[(\d+)\]\.(?:(recycling|ingredients)\[(\d+)\]\.itemId|(resultItemId))$");
 
         /// <summary>
         /// References to base-game items are expected, so their "external

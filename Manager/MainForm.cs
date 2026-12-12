@@ -48,13 +48,19 @@ namespace Manager
         private const int ModLaunchVerificationTimeoutMs = 60000;
 
         // Services
+        private ManagerStartupPipeline _startupPipeline;
+        private ManagerStartupPipeline.PrefetchResult _startupPrefetch;
         private SettingsService _settingsService;
         private ModDiscoveryService _discoveryService;
         private LoadOrderService _orderService;
         private NexusModsService _nexusService;
         private NexusOAuthService _nexusOAuthService;
         private NexusApiKeyService _nexusApiKeyService;
-        private readonly NexusRateLimitTracker _nexusRateLimits = new NexusRateLimitTracker();
+        private NexusRateLimitTracker _nexusRateLimits;
+        private bool _postPaintStarted;
+        private bool _postPaintScheduled;
+        private bool _shownFired;
+        private bool _firstPaintCompleted;
 
         // State
         private AppSettings _settings;
@@ -71,8 +77,135 @@ namespace Manager
         private bool _loaderMissing;
         private ActionButton _headerPlayButton;
         private TableLayoutPanel _headerPlayHost;
-        private readonly CrashReportService _crashReports = new CrashReportService();
-        private readonly ToolTip _headerToolTip = new ToolTip { AutoPopDelay = 12000, InitialDelay = 400, ShowAlways = true };
+        private CrashReportService _crashReportsInstance;
+        private CrashReportService _crashReports { get { return _crashReportsInstance ?? (_crashReportsInstance = new CrashReportService()); } }
+        private ToolTip _headerToolTip;
+        private string _pendingHeaderPlayTooltip;
+        private bool _headerLoaderTooltipApplied;
+        private bool? _constructedThemeDark;
+        private bool _appliedDeveloperMode;
+        private bool _startupNexusStatusPending;
+        private bool _hasFirstRunBackup;
+        private bool _hasImportedLegacyWrappers;
+        private NexusAccountStatus _lastNexusAccountStatus;
+        private List<ModItem> _lastNexusInstalledMods;
+
+        private void ApplyFirstRunActions(bool hasBackup, bool hasImportedWrappers)
+        {
+            _hasFirstRunBackup = hasBackup;
+            _hasImportedLegacyWrappers = hasImportedWrappers;
+            if (_settingsTab != null)
+                _settingsTab.SetFirstRunActions(hasBackup, hasImportedWrappers);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private void EnsureContentWorkshopTab()
+        {
+            if (_contentWorkshopTab != null)
+                return;
+            using (ManagerTiming.Phase("build ContentWorkshopTab"))
+            {
+                _contentWorkshopTab = new Manager.Views.ContentWorkshopTab(deferView: true);
+                _contentWorkshopTab.Dock = System.Windows.Forms.DockStyle.Fill;
+                _contentWorkshopTab.Location = new System.Drawing.Point(0, 0);
+                _contentWorkshopTab.Name = "_contentWorkshopTab";
+                _contentWorkshopTab.Size = new System.Drawing.Size(1174, 562);
+                _contentWorkshopTab.TabIndex = 0;
+                _contentWorkshopTab.DirtyStateChanged += ContentWorkshopTab_DirtyStateChanged;
+                _contentWorkshopTab.EnableInstalledPack = delegate(string modId) { return _modManagerTab.EnableModById(modId); };
+                if (_settings != null)
+                {
+                    _contentWorkshopTab.ModsPath = _settings.ModsPath;
+                    _contentWorkshopTab.DeveloperMode = _settings.DevMode;
+                    _contentWorkshopTab.ApplyTheme(_settings.DarkMode);
+                }
+                _contentWorkshopPage.Controls.Add(_contentWorkshopTab);
+            }
+        }
+
+        private bool _settingsTabWired;
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private void EnsureSettingsTab()
+        {
+            if (_settingsTabWired)
+                return;
+            _settingsTabWired = true;
+            _settingsTab.SettingsChanged += SettingsTab_SettingsChanged;
+            _settingsTab.DarkModeChanged += SettingsTab_DarkModeChanged;
+            _settingsTab.ResetWindowRequested += SettingsTab_ResetWindowRequested;
+            _settingsTab.NexusOAuthSignInRequested += SettingsTab_NexusOAuthSignInRequested;
+            _settingsTab.NexusOAuthSignOutRequested += SettingsTab_NexusOAuthSignOutRequested;
+            _settingsTab.NexusApiKeySubmitted += SettingsTab_NexusApiKeySubmitted;
+            _settingsTab.RestoreFirstRunRequested += RestoreFirstRunBackup;
+            _settingsTab.TidyOldInstallRequested += TidyOldInstall;
+            _settingsTab.SetFirstRunActions(_hasFirstRunBackup, _hasImportedLegacyWrappers);
+            if (_settings != null)
+                _settingsTab.Initialize(_settings);
+            if (_nexusOAuthService != null)
+                _settingsTab.SetNexusOAuthRegistrationAvailable(_nexusOAuthService.IsRegistrationAvailable);
+            if (_nexusApiKeyService != null)
+                _settingsTab.SetNexusApiKeyStored(_nexusApiKeyService.HasConfiguredCredential);
+            if (_lastNexusAccountStatus != null)
+                _settingsTab.SetNexusAccountStatus(_lastNexusAccountStatus);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private void EnsureAboutTab()
+        {
+            if (_aboutTab != null)
+                return;
+            using (ManagerTiming.Phase("build AboutTab"))
+            {
+                _aboutTab = new Manager.Views.AboutTab();
+                _aboutTab.AppVersion = APP_VERSION;
+                _aboutTab.Author = "Coolnether123";
+                _aboutTab.Dock = System.Windows.Forms.DockStyle.Fill;
+                _aboutTab.Location = new System.Drawing.Point(0, 0);
+                _aboutTab.Name = "_aboutTab";
+                _aboutTab.Padding = new System.Windows.Forms.Padding(20);
+                _aboutTab.Size = new System.Drawing.Size(1174, 562);
+                _aboutTab.TabIndex = 0;
+                if (_settings != null)
+                    _aboutTab.ApplyTheme(_settings.DarkMode);
+                _aboutPage.Controls.Add(_aboutTab);
+            }
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private void EnsureNexusUploadTab()
+        {
+            if (_nexusUploadTab != null)
+                return;
+            using (ManagerTiming.Phase("build NexusUploadTab"))
+            {
+                _nexusUploadTab = new Manager.Views.NexusUploadTab();
+                _nexusUploadTab.Dock = System.Windows.Forms.DockStyle.Fill;
+                _nexusUploadTab.Location = new System.Drawing.Point(0, 0);
+                _nexusUploadTab.Name = "_nexusUploadTab";
+                _nexusUploadTab.Padding = new System.Windows.Forms.Padding(12);
+                _nexusUploadTab.Size = new System.Drawing.Size(1174, 562);
+                _nexusUploadTab.TabIndex = 0;
+                _nexusUploadTab.NexusActivity += NexusTab_NexusActivity;
+                if (_settings != null)
+                {
+                    _nexusUploadTab.Initialize(_nexusService, _settings);
+                    _nexusUploadTab.ApplyTheme(_settings.DarkMode);
+                }
+                if (_lastNexusAccountStatus != null)
+                    _nexusUploadTab.SetAccountStatus(_lastNexusAccountStatus);
+                if (_lastNexusInstalledMods != null)
+                    _nexusUploadTab.UpdateInstalledMods(_lastNexusInstalledMods);
+                _nexusUploadPage.Controls.Add(_nexusUploadTab);
+            }
+        }
+
+        private ToolTip EnsureHeaderToolTip()
+        {
+            if (_headerToolTip == null)
+                _headerToolTip = new ToolTip { AutoPopDelay = 12000, InitialDelay = 400, ShowAlways = true };
+            return _headerToolTip;
+        }
         private string _startupPreviousInstalledModApiVersion;
         private readonly string _startupNexusLink;
         private const string APP_VERSION = AppVersionInfo.Display;
@@ -92,14 +225,25 @@ namespace Manager
         public MainForm(string startupNexusLink)
         {
             _startupNexusLink = startupNexusLink;
-            using (ManagerTiming.Phase("initialize services"))
+            _startupPipeline = new ManagerStartupPipeline();
+            using (_startupPipeline.BeginPhase("initialize services"))
                 InitializeServices();
-            using (ManagerTiming.Phase("initialize component"))
+            this.SuspendLayout();
+            using (_startupPipeline.BeginPhase("initialize component"))
                 InitializeComponent();
             BuildHeaderPlayButton();
-            using (ManagerTiming.Phase("load embedded artwork"))
+            using (_startupPipeline.BeginPhase("load embedded artwork"))
                 InitializeCustomResources();
+            ApplyInitialWindowPlacement();
+            this.ResumeLayout(false);
             WireEvents();
+        }
+
+        private void ApplyInitialWindowPlacement()
+        {
+            if (!ApplySavedWindowPlacement())
+                FitDefaultSizeToScreen();
+            _windowPlacementInitialized = true;
         }
 
         /// <summary>Play sits in the header so launching is one click away on every tab (F5 anywhere).</summary>
@@ -120,7 +264,7 @@ namespace Manager
             };
             _headerPlayButton.Click += HeaderPlayButton_Click;
             _headerPlayButton.Enabled = false;
-            _headerToolTip.SetToolTip(_headerPlayButton, "Launch Sheltered with your active mods (F5)");
+            _pendingHeaderPlayTooltip = "Launch Sheltered with your active mods (F5)";
             _headerPlayHost = new TableLayoutPanel
             {
                 Dock = DockStyle.Right,
@@ -129,7 +273,8 @@ namespace Manager
                 ColumnCount = 1,
                 RowCount = 1,
                 Margin = new Padding(0),
-                Padding = new Padding(20, 0, 0, 0)
+                Padding = new Padding(20, 0, 0, 0),
+                BackColor = ManagerTheme.Current.Chrome
             };
             _headerPlayHost.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             _headerPlayHost.Controls.Add(_headerPlayButton, 0, 0);
@@ -166,11 +311,13 @@ namespace Manager
             bool ready = _settings != null && _settings.IsGamePathValid;
             _headerPlayButton.Text = ready ? "Play" : "Set up game";
             _headerPlayButton.Kind = ready ? ActionButtonKind.Primary : ActionButtonKind.Secondary;
-            _headerToolTip.SetToolTip(_headerPlayButton, !ready
+            _pendingHeaderPlayTooltip = !ready
                 ? "Choose the game in Game setup first"
                 : activeMods.HasValue
                     ? "Launch Sheltered with your " + FormatCount(activeMods.Value, "active mod") + " (F5)"
-                    : "Launch Sheltered (F5)");
+                    : "Launch Sheltered (F5)";
+            if (_headerToolTip != null)
+                _headerToolTip.SetToolTip(_headerPlayButton, _pendingHeaderPlayTooltip);
         }
 
         private void InitializeCustomResources()
@@ -213,21 +360,18 @@ namespace Manager
 
         private void InitializeServices()
         {
-            _settingsService = new SettingsService();
+            _settingsService = new SettingsService(deferWatcher: true);
             _orderService = new LoadOrderService();
-            
-            // Settings loaded first to get ModAPI version path
-            using (ManagerTiming.Phase("read settings and detect game"))
+
+            // Settings loaded first so palette and background prefetch start immediately.
+            using (_startupPipeline.BeginPhase("read settings and detect game"))
                 _settings = _settingsService.Load();
             _startupPreviousInstalledModApiVersion = _settings.InstalledModApiVersion;
+            ManagerTheme.Use(_settings.DarkMode);
 
-            Dictionary<string, string> installedApiVersions;
-            using (ManagerTiming.Phase("inspect installed APIs"))
-                installedApiVersions = DetectInstalledApiVersions(_settings);
-            ApplyInstalledApiVersions(_settings, installedApiVersions);
-
-            _discoveryService = new ModDiscoveryService(installedApiVersions, GetRuntimeModApiPath(_settings));
-            RecreateNexusService();
+            // Overlap API version inspection, mod discovery, load-order validation, save scan,
+            // and fast-path first-run checks with WinForms control construction and handle creation.
+            _startupPipeline.StartPrefetch(_settings, _orderService, IsShelteredRunning);
         }
 
         private static Dictionary<string, string> DetectInstalledApiVersions(AppSettings settings)
@@ -265,8 +409,28 @@ namespace Manager
                 settings.InstalledShelteredApiVersion = version;
         }
 
+        private void EnsureNexusServices()
+        {
+            if (_nexusService != null)
+                return;
+            RecreateNexusService();
+            if (_modManagerTab != null)
+                _modManagerTab.Initialize(_discoveryService, _orderService, _settings, _nexusService);
+            if (_nexusTab != null)
+                _nexusTab.Initialize(_nexusService, _settings, APP_VERSION);
+            if (_nexusUploadTab != null)
+                _nexusUploadTab.Initialize(_nexusService, _settings);
+            if (_settingsTab != null)
+            {
+                _settingsTab.SetNexusOAuthRegistrationAvailable(_nexusOAuthService != null && _nexusOAuthService.IsRegistrationAvailable);
+                _settingsTab.SetNexusApiKeyStored(_nexusApiKeyService != null && _nexusApiKeyService.HasConfiguredCredential);
+            }
+        }
+
         private void RecreateNexusService()
         {
+            if (_nexusRateLimits == null)
+                _nexusRateLimits = new NexusRateLimitTracker();
             if (_nexusOAuthService == null)
                 _nexusOAuthService = new NexusOAuthService(_settingsService, _settings);
             else
@@ -281,6 +445,7 @@ namespace Manager
 
         private void ApplyNexusAccountStatus(NexusAccountStatus status)
         {
+            _lastNexusAccountStatus = status;
             if (_settingsTab != null)
                 _settingsTab.SetNexusAccountStatus(status);
             if (_nexusTab != null)
@@ -364,22 +529,17 @@ namespace Manager
             using (ManagerTiming.Phase("build ModManagerTab"))
                 this._modManagerTab = new Manager.Views.ModManagerTab(deferView: true);
             this._contentWorkshopPage = new System.Windows.Forms.TabPage();
-            using (ManagerTiming.Phase("build ContentWorkshopTab"))
-                this._contentWorkshopTab = new Manager.Views.ContentWorkshopTab(deferView: true);
             this._nexusPage = new System.Windows.Forms.TabPage();
             using (ManagerTiming.Phase("build NexusModsTab"))
                 this._nexusTab = new Manager.Views.NexusModsTab(deferView: true);
             this._nexusUploadPage = new System.Windows.Forms.TabPage();
-            using (ManagerTiming.Phase("build NexusUploadTab"))
-                this._nexusUploadTab = new Manager.Views.NexusUploadTab();
             this._settingsPage = new System.Windows.Forms.TabPage();
-            using (ManagerTiming.Phase("build SettingsTab"))
-                this._settingsTab = new Manager.Views.SettingsTab();
+            this._settingsTab = new Manager.Views.SettingsTab();
             this._aboutPage = new System.Windows.Forms.TabPage();
-            using (ManagerTiming.Phase("build AboutTab"))
-                this._aboutTab = new Manager.Views.AboutTab();
             using (ManagerTiming.Phase("build GameSetupTab"))
-                this._gameSetupTab = new Manager.Views.GameSetupTab();
+                this._gameSetupTab = new Manager.Views.GameSetupTab(
+                    deferDeveloperControls: _settings == null || !_settings.DevMode,
+                    initialGameValid: _settings != null && _settings.IsGamePathValid);
             this.headerPanel.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this._logoBox)).BeginInit();
             this._headerStatusPanel.SuspendLayout();
@@ -512,11 +672,12 @@ namespace Manager
             this._tabControl.Controls.Add(this._modManagerPage);
             this._tabControl.Controls.Add(this._contentWorkshopPage);
             this._tabControl.Controls.Add(this._nexusPage);
-            this._tabControl.Controls.Add(this._nexusUploadPage);
+            if (_settings != null && _settings.DevMode && _settings.EnableNexusIntegration && _settings.EnableExperimentalPublishTab)
+                this._tabControl.Controls.Add(this._nexusUploadPage);
             this._tabControl.Controls.Add(this._settingsPage);
             this._tabControl.Controls.Add(this._aboutPage);
             this._tabControl.Dock = System.Windows.Forms.DockStyle.Fill;
-            this._tabControl.Font = new System.Drawing.Font("Segoe UI", 10F);
+            this._tabControl.Font = Manager.Controls.ManagerTheme.UiFont(10F);
             this._tabControl.Location = new System.Drawing.Point(0, 95);
             this._tabControl.Name = "_tabControl";
             this._tabControl.Padding = new System.Drawing.Point(15, 8);
@@ -556,21 +717,12 @@ namespace Manager
             //
             // _contentWorkshopPage
             //
-            this._contentWorkshopPage.Controls.Add(this._contentWorkshopTab);
             this._contentWorkshopPage.Location = new System.Drawing.Point(4, 42);
             this._contentWorkshopPage.Name = "_contentWorkshopPage";
             this._contentWorkshopPage.Size = new System.Drawing.Size(1174, 562);
             this._contentWorkshopPage.TabIndex = 2;
             this._contentWorkshopPage.Text = "Content workshop";
             this._contentWorkshopPage.UseVisualStyleBackColor = false;
-            //
-            // _contentWorkshopTab
-            //
-            this._contentWorkshopTab.Dock = System.Windows.Forms.DockStyle.Fill;
-            this._contentWorkshopTab.Location = new System.Drawing.Point(0, 0);
-            this._contentWorkshopTab.Name = "_contentWorkshopTab";
-            this._contentWorkshopTab.Size = new System.Drawing.Size(1174, 562);
-            this._contentWorkshopTab.TabIndex = 0;
             // 
             // _nexusPage
             // 
@@ -593,22 +745,12 @@ namespace Manager
             // 
             // _nexusUploadPage
             // 
-            this._nexusUploadPage.Controls.Add(this._nexusUploadTab);
             this._nexusUploadPage.Location = new System.Drawing.Point(4, 42);
             this._nexusUploadPage.Name = "_nexusUploadPage";
             this._nexusUploadPage.Size = new System.Drawing.Size(1174, 562);
             this._nexusUploadPage.TabIndex = 3;
             this._nexusUploadPage.Text = "Publish";
             this._nexusUploadPage.UseVisualStyleBackColor = false;
-            // 
-            // _nexusUploadTab
-            // 
-            this._nexusUploadTab.Dock = System.Windows.Forms.DockStyle.Fill;
-            this._nexusUploadTab.Location = new System.Drawing.Point(0, 0);
-            this._nexusUploadTab.Name = "_nexusUploadTab";
-            this._nexusUploadTab.Padding = new System.Windows.Forms.Padding(12);
-            this._nexusUploadTab.Size = new System.Drawing.Size(1174, 562);
-            this._nexusUploadTab.TabIndex = 0;
             // 
             // _settingsPage
             // 
@@ -632,24 +774,12 @@ namespace Manager
             // 
             // _aboutPage
             // 
-            this._aboutPage.Controls.Add(this._aboutTab);
             this._aboutPage.Location = new System.Drawing.Point(4, 42);
             this._aboutPage.Name = "_aboutPage";
             this._aboutPage.Size = new System.Drawing.Size(1174, 562);
             this._aboutPage.TabIndex = 5;
             this._aboutPage.Text = "About";
             this._aboutPage.UseVisualStyleBackColor = false;
-            // 
-            // _aboutTab
-            // 
-            this._aboutTab.AppVersion = APP_VERSION;
-            this._aboutTab.Author = "Coolnether123";
-            this._aboutTab.Dock = System.Windows.Forms.DockStyle.Fill;
-            this._aboutTab.Location = new System.Drawing.Point(0, 0);
-            this._aboutTab.Name = "_aboutTab";
-            this._aboutTab.Padding = new System.Windows.Forms.Padding(20);
-            this._aboutTab.Size = new System.Drawing.Size(1174, 562);
-            this._aboutTab.TabIndex = 0;
             // 
             // _gameSetupTab
             // 
@@ -667,13 +797,39 @@ namespace Manager
             this.ClientSize = new System.Drawing.Size(1182, 703);
             this.Controls.Add(this._tabControl);
             this.Controls.Add(this.headerPanel);
-            this.Font = new System.Drawing.Font("Segoe UI", 9F);
+            this.Font = Manager.Controls.ManagerTheme.UiFont(9F);
             this.MinimumSize = new System.Drawing.Size(900, 600);
             this.Name = "MainForm";
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
             this.Text = "Sheltered Mod Manager";
+            ThemePalette initPalette = ManagerTheme.Current;
+            this.BackColor = initPalette.Window;
+            this.headerPanel.BackColor = initPalette.Chrome;
+            this._headerStatusPanel.BackColor = initPalette.Chrome;
+            this._titleLabel.ForeColor = initPalette.AccentText;
+            this._subtitleLabel.ForeColor = initPalette.TextMuted;
+            this._statusLabel.ForeColor = initPalette.Success;
+            this._modsCountLabel.ForeColor = initPalette.TextMuted;
+            this._modApiVersionLabel.ForeColor = initPalette.Warning;
+            this._nexusUpdatesLabel.LinkColor = initPalette.AccentText;
+            this._nexusUpdatesLabel.ActiveLinkColor = initPalette.Text;
+            this._nexusUpdatesLabel.VisitedLinkColor = initPalette.AccentText;
+            this._gameSetupPage.BackColor = initPalette.Window;
+            this._gameSetupPage.ForeColor = initPalette.Text;
+            this._modManagerPage.BackColor = initPalette.Window;
+            this._modManagerPage.ForeColor = initPalette.Text;
+            this._contentWorkshopPage.BackColor = initPalette.Window;
+            this._contentWorkshopPage.ForeColor = initPalette.Text;
+            this._nexusPage.BackColor = initPalette.Window;
+            this._nexusPage.ForeColor = initPalette.Text;
+            this._nexusUploadPage.BackColor = initPalette.Window;
+            this._nexusUploadPage.ForeColor = initPalette.Text;
+            this._settingsPage.BackColor = initPalette.Window;
+            this._settingsPage.ForeColor = initPalette.Text;
+            this._aboutPage.BackColor = initPalette.Window;
+            this._aboutPage.ForeColor = initPalette.Text;
+            _constructedThemeDark = initPalette.IsDark;
             this.headerPanel.ResumeLayout(false);
-            this.headerPanel.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this._logoBox)).EndInit();
             this._headerStatusPanel.ResumeLayout(false);
             this._tabControl.ResumeLayout(false);
@@ -707,26 +863,10 @@ namespace Manager
             _modManagerTab.NexusSyncCompleted += ModManagerTab_NexusSyncCompleted;
             _nexusTab.InstallCompleted += NexusTab_InstallCompleted;
             _nexusTab.NexusActivity += NexusTab_NexusActivity;
-            _nexusUploadTab.NexusActivity += NexusTab_NexusActivity;
-
-            // Settings events
-            _settingsTab.SettingsChanged += SettingsTab_SettingsChanged;
-            _settingsTab.DarkModeChanged += SettingsTab_DarkModeChanged;
-            _settingsTab.ResetWindowRequested += SettingsTab_ResetWindowRequested;
-            _settingsTab.NexusOAuthSignInRequested += SettingsTab_NexusOAuthSignInRequested;
-            _settingsTab.NexusOAuthSignOutRequested += SettingsTab_NexusOAuthSignOutRequested;
-            _settingsTab.NexusApiKeySubmitted += SettingsTab_NexusApiKeySubmitted;
-            _settingsTab.RestoreFirstRunRequested += RestoreFirstRunBackup;
-            _settingsTab.TidyOldInstallRequested += TidyOldInstall;
 
             // Tab change
-            if (ManagerTiming.Enabled)
-                _tabControl.Selecting += TabControl_Selecting;
+            _tabControl.Selecting += TabControl_Selecting;
             _tabControl.SelectedIndexChanged += TabControl_SelectedIndexChanged;
-
-            // Unsaved workshop work stays visible from every tab.
-            _contentWorkshopTab.DirtyStateChanged += ContentWorkshopTab_DirtyStateChanged;
-            _contentWorkshopTab.EnableInstalledPack = delegate(string modId) { return _modManagerTab.EnableModById(modId); };
 
             // The Mod manager hands Nexus work to the Nexus tab, which owns downloads and sign-in.
             _modManagerTab.UpdateAllRequested += delegate
@@ -751,7 +891,8 @@ namespace Manager
             // The Nexus tab sends players to Settings for personal API-key login.
             _nexusTab.SignInRequested += delegate
             {
-                if (_nexusOAuthService.IsRegistrationAvailable)
+                EnsureNexusServices();
+                if (_nexusOAuthService != null && _nexusOAuthService.IsRegistrationAvailable)
                     SettingsTab_NexusOAuthSignInRequested();
                 else
                     _tabControl.SelectedTab = _settingsPage;
@@ -798,79 +939,163 @@ namespace Manager
 
         private void MainForm_Load(object sender, EventArgs e)
         {
-            _settingsService.SettingsChanged += SettingsService_SettingsChanged;
-            FitDefaultSizeToScreen();
-            ApplySavedWindowPlacement();
-            _windowPlacementInitialized = true;
-
-            // Clean up any stale staged Nexus archives/folders from previous runs.
-            using (ManagerTiming.Phase("clean staged Nexus files"))
-                NexusInstallService.CleanupStartupArtifacts();
-            using (ManagerTiming.Phase("clean staged updates"))
-                ManagerSelfUpdateService.CleanupStartupArtifacts();
-
-            // Initialize tabs with services and settings
-            using (ManagerTiming.Phase("initialize Game setup"))
-                _gameSetupTab.InitializeForStartup(_settings);
-            using (ManagerTiming.Phase("initialize hidden views"))
+            this.SuspendLayout();
+            try
             {
-                _modManagerTab.Initialize(_discoveryService, _orderService, _settings, _nexusService);
-                _nexusTab.Initialize(_nexusService, _settings, APP_VERSION);
-                _nexusUploadTab.Initialize(_nexusService, _settings);
-                _settingsTab.Initialize(_settings);
-                _settingsTab.SetNexusOAuthRegistrationAvailable(_nexusOAuthService != null && _nexusOAuthService.IsRegistrationAvailable);
-                _settingsTab.SetNexusApiKeyStored(_nexusApiKeyService.HasConfiguredCredential);
-                _contentWorkshopTab.ModsPath = _settings.ModsPath;
-                ApplyPublishTabVisibility();
-                ApplyDeveloperMode();
-                RefreshNexusAccountStatusAsync(true);
+                _settingsService.SettingsChanged += SettingsService_SettingsChanged;
+                if (!_windowPlacementInitialized)
+                {
+                    FitDefaultSizeToScreen();
+                    ApplySavedWindowPlacement();
+                    _windowPlacementInitialized = true;
+                }
+
+                using (_startupPipeline.BeginPhase("consume background prefetch"))
+                    _startupPrefetch = _startupPipeline.WaitForPrefetch(_settings);
+
+                if (_startupPrefetch != null)
+                {
+                    ApplyInstalledApiVersions(_settings, _startupPrefetch.InstalledApiVersions);
+                    _discoveryService = _startupPrefetch.DiscoveryService;
+                    if (_startupPrefetch.FirstRunFastPathVerified)
+                    {
+                        _preparedGamePath = _settings.GamePath;
+                        _startupPreparationPending = false;
+                        _headerPlayButton.Enabled = true;
+                        if (_startupPrefetch.IsLegacyRoot)
+                            _gameSetupTab.Log("Found Sheltered Mod Manager 1.2.2. Your save backup is ready.");
+                    }
+                }
+                else
+                {
+                    Dictionary<string, string> installedApiVersions;
+                    using (_startupPipeline.BeginPhase("inspect installed APIs"))
+                        installedApiVersions = DetectInstalledApiVersions(_settings);
+                    ApplyInstalledApiVersions(_settings, installedApiVersions);
+                    _discoveryService = new ModDiscoveryService(installedApiVersions, GetRuntimeModApiPath(_settings));
+                }
+
+                // Initialize visible Game setup tab using prefetched saves when available.
+                using (_startupPipeline.BeginPhase("initialize Game setup"))
+                    _gameSetupTab.InitializeForStartup(
+                        _settings,
+                        _startupPrefetch != null ? _startupPrefetch.Saves : null,
+                        !_startupPreparationPending);
+
+                using (_startupPipeline.BeginPhase("initialize hidden views"))
+                {
+                    _modManagerTab.Initialize(_discoveryService, _orderService, _settings, _nexusService);
+                    _nexusTab.Initialize(_nexusService, _settings, APP_VERSION);
+                    ApplyPublishTabVisibility();
+                    ApplyDeveloperMode();
+                }
+
+                // Apply initial theme only if settings changed after construction.
+                using (_startupPipeline.BeginPhase("apply initial theme"))
+                {
+                    if (_constructedThemeDark.HasValue && _constructedThemeDark.Value == _settings.DarkMode)
+                    {
+                        _constructedThemeDark = null;
+                        ManagerTheme.ApplyTitleBar(this);
+                    }
+                    else
+                    {
+                        ApplyTheme(_settings.DarkMode);
+                    }
+                }
+
+                // Mods installed since the previous session get a "New" badge.
+                _modManagerTab.NewSinceUtc = _settings.LastSessionUtc == DateTime.MinValue ? DateTime.MaxValue : _settings.LastSessionUtc;
+                _settings.LastSessionUtc = DateTime.UtcNow;
+
+                // Apply startup mod state before first paint so header and Game setup render complete.
+                using (_startupPipeline.BeginPhase("startup mod refresh and status"))
+                {
+                    if (!_settings.IsModsPathValid)
+                        _gameSetupTab.UpdateStatus(_settings.IsGamePathValid);
+                    int? enabledCount = _startupPrefetch != null
+                        ? _modManagerTab.ApplyStartupSnapshot(_startupPrefetch)
+                        : _modManagerTab.RefreshModsAndCountEnabled(updateView: false);
+                    _startupNexusStatusPending = _startupPrefetch != null;
+                    UpdateStatusCounts(enabledCount, performGameSetupLayout: false);
+                }
+
+                // Start lightweight poll timers (no disk/network work on the startup tick).
+                StartRestartPollTimer();
+                StartNexusProtocolPolling();
             }
-
-            // Apply initial theme
-            using (ManagerTiming.Phase("apply initial theme"))
-                ApplyTheme(_settings.DarkMode);
-
-            // Mods installed since the previous session get a "New" badge.
-            _modManagerTab.NewSinceUtc = _settings.LastSessionUtc == DateTime.MinValue ? DateTime.MaxValue : _settings.LastSessionUtc;
-            _settings.LastSessionUtc = DateTime.UtcNow;
-
-            // Refresh mod state at startup (includes background Nexus sync when enabled).
-            using (ManagerTiming.Phase("startup mod refresh and status"))
+            finally
             {
-                if (!_settings.IsModsPathValid)
-                    _gameSetupTab.UpdateStatus(_settings.IsGamePathValid);
-                UpdateStatusCounts(_modManagerTab.RefreshModsAndCountEnabled(updateView: false));
+                this.ResumeLayout(true);
             }
-
-            // On boot always run Nexus checks for manager updates and latest feed when enabled.
-            if (_settings.EnableNexusIntegration)
-            {
-                _nexusTab.CheckManagerUpdateAsync(false);
-                _nexusTab.RefreshLatestModsAsync();
-            }
-
-            // Start restart poll timer
-            StartRestartPollTimer();
-            StartNexusProtocolPolling();
-
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
             ManagerTiming.FirstPaint();
+            if (!_firstPaintCompleted)
+            {
+                _firstPaintCompleted = true;
+                if (_shownFired && !_postPaintScheduled && !_postPaintStarted && !IsDisposed && !Disposing)
+                    SchedulePostPaintStartup();
+            }
         }
 
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e); // The updater's Shown handler acknowledges startup here.
-            BeginInvoke((MethodInvoker)delegate
+            _shownFired = true;
+            if (_postPaintStarted || _postPaintScheduled)
+                return;
+
+            // On a visible window, wait until the first WM_PAINT completes so no BeginInvoke
+            // callback preempts first paint. On a hidden form (headless tests calling OnShown
+            // directly without Show), queue immediately so Application.DoEvents runs it.
+            if (!Visible || _firstPaintCompleted)
+            {
+                SchedulePostPaintStartup();
+            }
+            else
+            {
+                Application.Idle += OnFirstIdleAfterShown;
+            }
+        }
+
+        private void SchedulePostPaintStartup()
+        {
+            if (_postPaintScheduled || _postPaintStarted || IsDisposed || Disposing)
+                return;
+            _postPaintScheduled = true;
+            Application.Idle -= OnFirstIdleAfterShown;
+            BeginInvoke((MethodInvoker)RunPostPaintStartup);
+        }
+
+        private void OnFirstIdleAfterShown(object sender, EventArgs e)
+        {
+            Application.Idle -= OnFirstIdleAfterShown;
+            RunPostPaintStartup();
+        }
+
+        private void RunPostPaintStartup()
+        {
+            Application.Idle -= OnFirstIdleAfterShown;
+            if (_postPaintStarted || IsDisposed || Disposing)
+                return;
+            _postPaintStarted = true;
+
+            _settingsService.StartWatching();
+            _gameSetupTab.ConfigureTooltips();
+            if (!string.IsNullOrEmpty(_pendingHeaderPlayTooltip))
+                EnsureHeaderToolTip().SetToolTip(_headerPlayButton, _pendingHeaderPlayTooltip);
+
+            if (_startupPreparationPending)
             {
                 try
                 {
-                    using (ManagerTiming.Phase("prepare first run"))
+                    using (_startupPipeline.BeginPhase("prepare first run"))
                         PrepareFirstRun(false);
-                    using (ManagerTiming.Phase("inspect first-run actions"))
+                    using (_startupPipeline.BeginPhase("inspect first-run actions"))
                         UpdateFirstRunActions();
                 }
                 finally
@@ -879,12 +1104,79 @@ namespace Manager
                     _headerPlayButton.Enabled = true;
                     _gameSetupTab.SetLaunchPreparationPending(false);
                 }
-                ShowReleaseNoticeIfNeeded();
-                CheckForUnreportedCrash();
-                ManagerTiming.Prepared();
-                if (!string.IsNullOrEmpty(_startupNexusLink))
-                    HandleNexusProtocolLink(_startupNexusLink);
+            }
+            else if (_startupPrefetch != null && _startupPrefetch.FirstRunActionCheckDone)
+            {
+                ApplyFirstRunActions(_startupPrefetch.HasFirstRunBackup, _startupPrefetch.HasImportedLegacyWrappers);
+            }
+            else
+            {
+                using (_startupPipeline.BeginPhase("inspect first-run actions"))
+                    UpdateFirstRunActions();
+            }
+
+            ShowReleaseNoticeIfNeeded();
+            ManagerTiming.Prepared();
+
+            if (_settings != null && _settings.DevMode)
+                _gameSetupTab.Log(_startupPipeline.FormatDeveloperSummary());
+
+            if (_settings != null && _settings.EnableNexusIntegration)
+            {
+                EnsureNexusServices();
+                if (_startupNexusStatusPending)
+                {
+                    _startupNexusStatusPending = false;
+                    _modManagerTab.RefreshNexusStatusAsync();
+                }
+                RefreshNexusAccountStatusAsync(true);
+                _nexusTab.CheckManagerUpdateAsync(false);
+                _nexusTab.RefreshLatestModsAsync();
+            }
+
+            StartBackgroundPostStartupMaintenance();
+
+            if (!string.IsNullOrEmpty(_startupNexusLink))
+                HandleNexusProtocolLink(_startupNexusLink);
+        }
+
+        private void StartBackgroundPostStartupMaintenance()
+        {
+            string gamePath = _settings != null && _settings.IsGamePathValid ? _settings.GamePath : null;
+            DateTime lastCrashCheckUtc = _settings != null ? _settings.LastCrashCheckUtc : DateTime.MinValue;
+            if (_settings != null && _settings.IsGamePathValid)
+                _settings.LastCrashCheckUtc = DateTime.UtcNow;
+
+            var maintenance = new System.Threading.Thread(delegate()
+            {
+                NexusInstallService.CleanupStartupArtifacts();
+                ManagerSelfUpdateService.CleanupStartupArtifacts();
+
+                if (string.IsNullOrEmpty(gamePath) || lastCrashCheckUtc == DateTime.MinValue)
+                    return;
+
+                try
+                {
+                    if (IsShelteredRunning())
+                        return;
+                    string gameDir = Path.GetDirectoryName(gamePath);
+                    List<string> crashes = _crashReports.FindCrashFolders(gameDir, lastCrashCheckUtc);
+                    if (crashes.Count == 0 || IsDisposed || Disposing)
+                        return;
+                    DateTime crashedUtc;
+                    try { crashedUtc = Directory.GetCreationTimeUtc(crashes[0]); }
+                    catch { crashedUtc = DateTime.UtcNow; }
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (!IsDisposed && !Disposing)
+                            OfferCrashReport(gameDir, crashes[0], crashedUtc.AddHours(-3), crashedUtc.AddMinutes(10));
+                    });
+                }
+                catch { }
             });
+            maintenance.IsBackground = true;
+            maintenance.Name = "SMM-PostStartupMaintenance";
+            maintenance.Start();
         }
 
         private void StartNexusProtocolPolling()
@@ -908,6 +1200,7 @@ namespace Manager
             if (_nexusTab == null)
                 return;
 
+            EnsureNexusServices();
             if (_tabControl != null && _nexusPage != null)
                 _tabControl.SelectedTab = _nexusPage;
             if (WindowState == FormWindowState.Minimized)
@@ -1034,8 +1327,17 @@ namespace Manager
 
         private void TabControl_Selecting(object sender, TabControlCancelEventArgs e)
         {
-            if (e.TabPage != null)
+            if (e.TabPage != null && ManagerTiming.Enabled)
                 _tabSelectionTiming = ManagerTiming.Action("Tab / " + e.TabPage.Text);
+            if (e.TabPage == _settingsPage)
+            {
+                EnsureNexusServices();
+                EnsureSettingsTab();
+            }
+            else if (e.TabPage == _nexusPage)
+            {
+                EnsureNexusServices();
+            }
         }
 
         private void TabControl_SelectedIndexChanged(object sender, EventArgs e)
@@ -1048,13 +1350,30 @@ namespace Manager
                 {
                     _modManagerTab.RefreshOnTabSelected();
                 }
+                else if (_tabControl.SelectedTab == _contentWorkshopPage)
+                {
+                    EnsureContentWorkshopTab();
+                }
                 else if (_tabControl.SelectedTab == _nexusPage)
                 {
+                    EnsureNexusServices();
                     _nexusTab.RefreshLatestModsAsync();
                 }
-                else if (_tabControl.SelectedTab == _nexusUploadPage && _settings.IsModsPathValid)
+                else if (_tabControl.SelectedTab == _settingsPage)
                 {
-                    _modManagerTab.RefreshMods();
+                    EnsureNexusServices();
+                    EnsureSettingsTab();
+                }
+                else if (_tabControl.SelectedTab == _aboutPage)
+                {
+                    EnsureAboutTab();
+                }
+                else if (_tabControl.SelectedTab == _nexusUploadPage)
+                {
+                    EnsureNexusServices();
+                    EnsureNexusUploadTab();
+                    if (_settings.IsModsPathValid)
+                        _modManagerTab.RefreshMods();
                 }
             }
         }
@@ -1066,12 +1385,21 @@ namespace Manager
         private void ApplyDeveloperMode()
         {
             bool developer = _settings != null && _settings.DevMode;
-            _contentWorkshopTab.DeveloperMode = developer;
+            if (developer != _appliedDeveloperMode)
+                ApplyDeveloperModeToTabs(developer);
+            ApplyHeaderStatusVisibility();
+            UpdateLoaderDetails();
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private void ApplyDeveloperModeToTabs(bool developer)
+        {
+            _appliedDeveloperMode = developer;
+            if (_contentWorkshopTab != null)
+                _contentWorkshopTab.DeveloperMode = developer;
             _gameSetupTab.DeveloperMode = developer;
             _modManagerTab.DeveloperMode = developer;
             _nexusTab.DeveloperMode = developer;
-            ApplyHeaderStatusVisibility();
-            UpdateLoaderDetails();
         }
 
         private void ApplyPublishTabVisibility()
@@ -1116,7 +1444,10 @@ namespace Manager
                 _discoveryService = new ModDiscoveryService(installedApiVersions, GetRuntimeModApiPath(_settings));
                 _modManagerTab.Initialize(_discoveryService, _orderService, _settings, _nexusService);
                 _nexusTab.Initialize(_nexusService, _settings, APP_VERSION);
-                _nexusUploadTab.Initialize(_nexusService, _settings);
+                if (_nexusUploadTab != null)
+                    _nexusUploadTab.Initialize(_nexusService, _settings);
+                if (_contentWorkshopTab != null)
+                    _contentWorkshopTab.ModsPath = _settings.ModsPath;
                 
                 // Setup doorstop
                 try
@@ -1817,13 +2148,13 @@ namespace Manager
             CaptureWindowPlacement();
         }
 
-        private void ApplySavedWindowPlacement()
+        private bool ApplySavedWindowPlacement()
         {
             try
             {
-                if (_settings == null) return;
-                if (_settings.WindowWidth <= 0 || _settings.WindowHeight <= 0) return;
-                if (_settings.WindowX == int.MinValue || _settings.WindowY == int.MinValue) return;
+                if (_settings == null) return false;
+                if (_settings.WindowWidth <= 0 || _settings.WindowHeight <= 0) return false;
+                if (_settings.WindowX == int.MinValue || _settings.WindowY == int.MinValue) return false;
 
                 int minWidth = Math.Max(this.MinimumSize.Width, 640);
                 int minHeight = Math.Max(this.MinimumSize.Height, 480);
@@ -1850,10 +2181,12 @@ namespace Manager
                 {
                     this.WindowState = FormWindowState.Maximized;
                 }
+                return true;
             }
             catch
             {
                 // Keep default startup behavior if restoring fails.
+                return false;
             }
         }
 
@@ -1865,7 +2198,7 @@ namespace Manager
         {
             try
             {
-                Rectangle working = Screen.FromControl(this).WorkingArea;
+                Rectangle working = SystemInformation.WorkingArea;
                 int width = Math.Max(MinimumSize.Width, Math.Min(Width, working.Width));
                 int height = Math.Max(MinimumSize.Height, Math.Min(Height, working.Height));
                 if (width == Width && height == Height)
@@ -2190,7 +2523,10 @@ namespace Manager
 
         private void ModManagerTab_OrderSaved(string[] newOrder)
         {
-            UpdateStatusCounts();
+            if (newOrder != null)
+                UpdateStatusCounts(newOrder.Length);
+            else
+                UpdateStatusCounts();
         }
 
         private void ModManagerTab_NexusSyncCompleted(List<ModItem> mods, int mappedMods, int updateCount, string errorMessage)
@@ -2208,13 +2544,15 @@ namespace Manager
                 _nexusUpdatesLabel.Text = updateCount == 0
                     ? "Nexus mods up to date"
                     : updateCount + (updateCount == 1 ? " Nexus update" : " Nexus updates") + " available";
-                _headerToolTip.SetToolTip(_nexusUpdatesLabel, mappedMods + (mappedMods == 1 ? " mod is" : " mods are") + " linked to Nexus. Click to see updates.");
+                EnsureHeaderToolTip().SetToolTip(_nexusUpdatesLabel, mappedMods + (mappedMods == 1 ? " mod is" : " mods are") + " linked to Nexus. Click to see updates.");
             }
 
             ApplyHeaderStatusVisibility();
             _nexusTab.SetLastCheckedUtc(_modManagerTab.LastNexusRemoteSyncUtc);
             _nexusTab.UpdateInstalledMods(mods, mappedMods, updateCount, errorMessage);
-            _nexusUploadTab.UpdateInstalledMods(mods);
+            _lastNexusInstalledMods = mods;
+            if (_nexusUploadTab != null)
+                _nexusUploadTab.UpdateInstalledMods(mods);
 
             if (_startupNexusUpdateAnnouncementsPending && string.IsNullOrEmpty(errorMessage))
             {
@@ -2245,8 +2583,10 @@ namespace Manager
             RecreateNexusService();
             _modManagerTab.Initialize(_discoveryService, _orderService, _settings, _nexusService);
             _nexusTab.Initialize(_nexusService, _settings, APP_VERSION);
-            _nexusUploadTab.Initialize(_nexusService, _settings);
-            _contentWorkshopTab.ModsPath = _settings.ModsPath;
+            if (_nexusUploadTab != null)
+                _nexusUploadTab.Initialize(_nexusService, _settings);
+            if (_contentWorkshopTab != null)
+                _contentWorkshopTab.ModsPath = _settings.ModsPath;
             ApplyPublishTabVisibility();
             ApplyDeveloperMode();
             SaveSettingsFromUi();
@@ -2308,12 +2648,18 @@ namespace Manager
             _gameSetupTab.Initialize(_settings);
             _modManagerTab.Initialize(_discoveryService, _orderService, _settings, _nexusService);
             _nexusTab.Initialize(_nexusService, _settings, APP_VERSION);
-            _nexusUploadTab.Initialize(_nexusService, _settings);
-            _settingsTab.Initialize(_settings);
+            if (_nexusUploadTab != null)
+                _nexusUploadTab.Initialize(_nexusService, _settings);
+            if (_settingsTab != null)
+                _settingsTab.Initialize(_settings);
             UpdateFirstRunActions();
-            _settingsTab.SetNexusOAuthRegistrationAvailable(_nexusOAuthService != null && _nexusOAuthService.IsRegistrationAvailable);
-            _settingsTab.SetNexusApiKeyStored(_nexusApiKeyService.HasConfiguredCredential);
-            _contentWorkshopTab.ModsPath = _settings.ModsPath;
+            if (_settingsTab != null)
+            {
+                _settingsTab.SetNexusOAuthRegistrationAvailable(_nexusOAuthService != null && _nexusOAuthService.IsRegistrationAvailable);
+                _settingsTab.SetNexusApiKeyStored(_nexusApiKeyService.HasConfiguredCredential);
+            }
+            if (_contentWorkshopTab != null)
+                _contentWorkshopTab.ModsPath = _settings.ModsPath;
             ApplyPublishTabVisibility();
             ApplyDeveloperMode();
             
@@ -2349,6 +2695,7 @@ namespace Manager
 
         private void SettingsTab_NexusOAuthSignInRequested()
         {
+            EnsureNexusServices();
             if (_nexusOAuthService == null)
                 return;
 
@@ -2390,6 +2737,7 @@ namespace Manager
 
         private void SettingsTab_NexusApiKeySubmitted(string key)
         {
+            EnsureNexusServices();
             _settingsTab.SetNexusApiKeyBusy(true);
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
@@ -2426,6 +2774,7 @@ namespace Manager
 
         private void SettingsTab_NexusOAuthSignOutRequested()
         {
+            EnsureNexusServices();
             if (_nexusOAuthService == null)
                 return;
 
@@ -2447,10 +2796,14 @@ namespace Manager
             RecreateNexusService();
             _modManagerTab.Initialize(_discoveryService, _orderService, _settings, _nexusService);
             _nexusTab.Initialize(_nexusService, _settings, APP_VERSION);
-            _nexusUploadTab.Initialize(_nexusService, _settings);
-            _settingsTab.Initialize(_settings);
-            _settingsTab.SetNexusOAuthRegistrationAvailable(_nexusOAuthService.IsRegistrationAvailable);
-            _settingsTab.SetNexusApiKeyStored(_nexusApiKeyService.HasConfiguredCredential);
+            if (_nexusUploadTab != null)
+                _nexusUploadTab.Initialize(_nexusService, _settings);
+            if (_settingsTab != null)
+            {
+                _settingsTab.Initialize(_settings);
+                _settingsTab.SetNexusOAuthRegistrationAvailable(_nexusOAuthService.IsRegistrationAvailable);
+                _settingsTab.SetNexusApiKeyStored(_nexusApiKeyService.HasConfiguredCredential);
+            }
         }
 
         private void SettingsTab_ResetWindowRequested()
@@ -2578,7 +2931,7 @@ namespace Manager
             UpdateStatusCounts(count);
         }
 
-        private void UpdateStatusCounts(int? count)
+        private void UpdateStatusCounts(int? count, bool performGameSetupLayout = true)
         {
             if (_settings.IsModsPathValid)
             {
@@ -2598,7 +2951,7 @@ namespace Manager
                     _nexusUpdatesLabel.Text = "Nexus: off";
 
                 // Also update the tab if it still exists/is used
-                _gameSetupTab.UpdateStatus(true, count, apiVersion);
+                _gameSetupTab.UpdateStatus(true, count, apiVersion, performGameSetupLayout);
                 UpdateHeaderPlayButton(count);
             }
             else
@@ -2626,10 +2979,16 @@ namespace Manager
             string detail = _settings != null && _settings.DevMode && _settings.IsModsPathValid
                 ? "Mod loader: " + FormatInstalledApiVersions(_settings)
                 : null;
-            _headerToolTip.SetToolTip(_statusLabel, detail);
-            _headerToolTip.SetToolTip(_modsCountLabel, detail);
-            _headerToolTip.SetToolTip(_modApiVersionLabel, detail);
-            _headerStatusPanel.AccessibleDescription = detail;
+            if (detail != null || _headerLoaderTooltipApplied)
+            {
+                ToolTip tip = EnsureHeaderToolTip();
+                tip.SetToolTip(_statusLabel, detail);
+                tip.SetToolTip(_modsCountLabel, detail);
+                tip.SetToolTip(_modApiVersionLabel, detail);
+                _headerLoaderTooltipApplied = detail != null;
+            }
+            if (_headerStatusPanel.AccessibleDescription != detail)
+                _headerStatusPanel.AccessibleDescription = detail;
         }
 
         private static string FormatInstalledApiVersions(AppSettings settings)
@@ -2652,37 +3011,53 @@ namespace Manager
             ManagerTheme.Use(isDark);
             ThemePalette palette = ManagerTheme.Current;
 
-            this.BackColor = palette.Window;
-            headerPanel.BackColor = palette.Chrome;
-            _headerStatusPanel.BackColor = palette.Chrome;
-            if (_headerPlayHost != null)
+            if (_constructedThemeDark.HasValue && _constructedThemeDark.Value == isDark)
+            {
+                _constructedThemeDark = null;
+                ManagerTheme.ApplyTitleBar(this);
+                return;
+            }
+            _constructedThemeDark = null;
+
+            if (this.BackColor != palette.Window) this.BackColor = palette.Window;
+            if (headerPanel.BackColor != palette.Chrome) headerPanel.BackColor = palette.Chrome;
+            if (_headerStatusPanel.BackColor != palette.Chrome) _headerStatusPanel.BackColor = palette.Chrome;
+            if (_headerPlayHost != null && _headerPlayHost.BackColor != palette.Chrome)
                 _headerPlayHost.BackColor = palette.Chrome;
-            _titleLabel.ForeColor = palette.AccentText;
-            _subtitleLabel.ForeColor = palette.TextMuted;
-            _statusLabel.ForeColor = _statusReady ? palette.Success : palette.Danger;
-            _modsCountLabel.ForeColor = palette.TextMuted;
-            _modApiVersionLabel.ForeColor = palette.Warning;
+            if (_titleLabel.ForeColor != palette.AccentText) _titleLabel.ForeColor = palette.AccentText;
+            if (_subtitleLabel.ForeColor != palette.TextMuted) _subtitleLabel.ForeColor = palette.TextMuted;
+            Color statusColor = _statusReady ? palette.Success : palette.Danger;
+            if (_statusLabel.ForeColor != statusColor) _statusLabel.ForeColor = statusColor;
+            if (_modsCountLabel.ForeColor != palette.TextMuted) _modsCountLabel.ForeColor = palette.TextMuted;
+            if (_modApiVersionLabel.ForeColor != palette.Warning) _modApiVersionLabel.ForeColor = palette.Warning;
             _nexusUpdatesLabel.LinkColor = palette.AccentText;
             _nexusUpdatesLabel.ActiveLinkColor = palette.Text;
             _nexusUpdatesLabel.VisitedLinkColor = palette.AccentText;
 
             // The Publish page is removed from TabPages while hidden, so colour every page explicitly.
-            foreach (TabPage page in new TabPage[] { _gameSetupPage, _modManagerPage, _contentWorkshopPage, _nexusPage, _nexusUploadPage, _settingsPage, _aboutPage })
+            TabPage[] pages = new TabPage[] { _gameSetupPage, _modManagerPage, _contentWorkshopPage, _nexusPage, _nexusUploadPage, _settingsPage, _aboutPage };
+            for (int i = 0; i < pages.Length; i++)
             {
-                page.BackColor = palette.Window;
-                page.ForeColor = palette.Text;
+                TabPage page = pages[i];
+                if (page.BackColor != palette.Window) page.BackColor = palette.Window;
+                if (page.ForeColor != palette.Text) page.ForeColor = palette.Text;
             }
-            _tabControl.Invalidate();
+            if (_tabControl.IsHandleCreated && _tabControl.Visible)
+                _tabControl.Invalidate();
             ManagerTheme.ApplyTitleBar(this);
 
             // Apply to tabs
             _gameSetupTab.ApplyTheme(isDark);
             _modManagerTab.ApplyTheme(isDark);
             _nexusTab.ApplyTheme(isDark);
-            _nexusUploadTab.ApplyTheme(isDark);
-            _contentWorkshopTab.ApplyTheme(isDark);
-            _settingsTab.ApplyTheme(isDark);
-            _aboutTab.ApplyTheme(isDark);
+            if (_nexusUploadTab != null)
+                _nexusUploadTab.ApplyTheme(isDark);
+            if (_contentWorkshopTab != null)
+                _contentWorkshopTab.ApplyTheme(isDark);
+            if (_settingsTab != null)
+                _settingsTab.ApplyTheme(isDark);
+            if (_aboutTab != null)
+                _aboutTab.ApplyTheme(isDark);
         }
 
         private void StartRestartPollTimer()

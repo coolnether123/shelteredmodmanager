@@ -53,16 +53,19 @@ namespace Manager.Views
         private NexusModsService _nexusService;
         private AppSettings _settings;
         private NexusAccountStatus _accountStatus;
-        private readonly NexusUploadDraftService _draftService = new NexusUploadDraftService();
-        private readonly NexusUploadOwnershipService _ownershipService = new NexusUploadOwnershipService();
-        private readonly NexusUploadPackageService _packageService = new NexusUploadPackageService();
+        private NexusUploadDraftService _draftServiceInstance;
+        private NexusUploadOwnershipService _ownershipServiceInstance;
+        private NexusUploadPackageService _packageServiceInstance;
+        private NexusUploadDraftService _draftService { get { return _draftServiceInstance ?? (_draftServiceInstance = new NexusUploadDraftService()); } }
+        private NexusUploadOwnershipService _ownershipService { get { return _ownershipServiceInstance ?? (_ownershipServiceInstance = new NexusUploadOwnershipService()); } }
+        private NexusUploadPackageService _packageService { get { return _packageServiceInstance ?? (_packageServiceInstance = new NexusUploadPackageService()); } }
         private readonly List<ModItem> _installedMods = new List<ModItem>();
         private readonly List<NexusRemoteMod> _ownedMods = new List<NexusRemoteMod>();
         private NexusUploadDraft _currentDraft;
         private NexusOwnershipVerification _currentOwnership;
         private ModItem _currentMod;
         private PublishStage _stage = PublishStage.Details;
-        private bool _isDark;
+        private bool _isDark = ManagerTheme.IsDark;
 
         public event NexusActivityHandler NexusActivity;
 

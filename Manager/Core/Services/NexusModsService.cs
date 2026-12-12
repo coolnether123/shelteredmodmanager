@@ -45,7 +45,16 @@ namespace Manager.Core.Services
         private readonly Dictionary<string, CacheEntry<List<NexusV3ModFileRecord>>> _v3ModFileCache = new Dictionary<string, CacheEntry<List<NexusV3ModFileRecord>>>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, CacheEntry<List<NexusRemoteModFile>>> _versionCache = new Dictionary<string, CacheEntry<List<NexusRemoteModFile>>>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, CacheEntry<List<NexusRemoteModFile>>> _fileListCache = new Dictionary<string, CacheEntry<List<NexusRemoteModFile>>>(StringComparer.OrdinalIgnoreCase);
-        private readonly JavaScriptSerializer _serializer = new JavaScriptSerializer();
+        private JavaScriptSerializer _serializerInstance;
+        private JavaScriptSerializer _serializer
+        {
+            get
+            {
+                if (_serializerInstance == null)
+                    _serializerInstance = new JavaScriptSerializer();
+                return _serializerInstance;
+            }
+        }
         private int _cacheGeneration;
 
         private sealed class CacheEntry<T>
@@ -502,6 +511,7 @@ namespace Manager.Core.Services
             try
             {
                 string url = BuildLegacyUrl(relativePath, query);
+                NetworkSecurityConfig.EnsureConfigured();
                 var request = (HttpWebRequest)WebRequest.Create(url);
                 request.Method = "GET";
                 request.Timeout = 15000;

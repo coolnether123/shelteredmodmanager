@@ -17,6 +17,7 @@ $sources = @(
     'Manager\Core\Security\DpapiSecretProtector.cs',
     'Manager\Core\Services\NexusRequestFailurePolicy.cs',
     'Manager\Core\Services\NexusRequestHeaders.cs',
+    'Manager\Core\Services\NetworkSecurityConfig.cs',
     'Manager\Core\Services\NexusRateLimitTracker.cs',
     'Manager\Core\Services\NexusGraphQlClient.cs',
     'Manager\Core\Services\NexusV3RestClient.cs',
