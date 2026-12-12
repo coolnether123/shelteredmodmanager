@@ -24,6 +24,9 @@ namespace ShelteredAPI.Saves
         public string familyName = string.Empty;
         public string saveTime = string.Empty;
 
+        [NonSerialized]
+        internal bool XmlUnreadable;
+
         internal SaveInfo Copy()
         {
             return (SaveInfo)MemberwiseClone();

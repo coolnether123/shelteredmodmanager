@@ -70,7 +70,7 @@ Assert-Contract ($load.IndexOf('HasActiveCustomSessionFor') -lt $load.IndexOf('C
 $idle = Read-Method 'ShelteredAPI/Events/GameTimeTriggerHelper.cs' 'internal static void TickFromGameTime('
 Assert-Contract ($idle -match '(?s)if \(!HasTimedConsumers\(\)\).*?_forceResync = true;.*?return;') 'Idle time must force a fresh scheduler baseline'
 $vanilla = Read-Method 'ShelteredAPI/Saves/SaveRegistryCore.cs' 'public static SaveInfo ReadVanillaSaveInfo('
-Assert-Contract ($vanilla -match '(?s)catch \(Exception ex\).*MMLog.WriteError.*return new SaveInfo\(\)') 'Unreadable vanilla files must report and remain occupied'
+Assert-Contract ($vanilla -match '(?s)catch \(Exception ex\).*MMLog.WriteError.*return new SaveInfo\s*\{ XmlUnreadable = true \}') 'Unreadable vanilla files must report and remain occupied as corrupt'
 $injector = Read-Source 'ShelteredAPI/Content/ContentInjector.cs'
 Assert-Contract ($injector.Contains('item.CraftStackSize') -and !$injector.Contains('GetField("ResultCount"')) 'Legacy output must use the real item quantity'
 Assert-Contract (!$injector.Contains('GetField("CraftTime"') -and $injector.Contains('Recipe craft time is unsupported')) 'Unsupported per-recipe craft time must report its item-owned replacement'

@@ -719,7 +719,8 @@ namespace ShelteredAPI.Saves.Paging{
         {
             var slotTraverse = Traverse.Create(slotInfo);
 
-            if (imported != null && File.Exists(DirectoryProvider.EntryPath("Standard", slotNumber, false)))
+            bool mirrorExists = imported != null && File.Exists(DirectoryProvider.EntryPath("Standard", slotNumber, false));
+            if (mirrorExists && imported.saveInfo != null && !imported.saveInfo.XmlUnreadable)
             {
                 ApplySlotInfo(slotInfo, imported);
                 return;
@@ -734,7 +735,7 @@ namespace ShelteredAPI.Saves.Paging{
 
             if (!exists)
             {
-                ClearSlotInfo(slotTraverse, SlotSelectionPanel.SlotState.Empty);
+                ClearSlotInfo(slotTraverse, mirrorExists ? SlotSelectionPanel.SlotState.Corrupt : SlotSelectionPanel.SlotState.Empty);
                 return;
             }
 
@@ -745,7 +746,7 @@ namespace ShelteredAPI.Saves.Paging{
             }
 
             SaveInfo saveInfo = SaveRegistryCore.ReadVanillaSaveInfo(slotNumber);
-            if (saveInfo == null)
+            if (saveInfo == null || saveInfo.XmlUnreadable)
             {
                 ClearSlotInfo(slotTraverse, SlotSelectionPanel.SlotState.Corrupt);
                 return;
@@ -1091,7 +1092,7 @@ namespace ShelteredAPI.Saves.Paging{
             int chosenSlotIndex,
             SaveEntry entry)
         {
-            if (entry == null)
+            if (entry == null || entry.saveInfo == null || entry.saveInfo.XmlUnreadable)
                 return;
 
             SlotManifest manifest = SaveRegistryCore.ReadSlotManifest("Standard", entry.absoluteSlot);

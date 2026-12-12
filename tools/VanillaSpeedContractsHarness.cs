@@ -51,7 +51,7 @@ internal static class VanillaSpeedContractsHarness
             Console.WriteLine("PASS Settings tab visibility, layout, labels, tooltips, changes, and reset");
             TestRuntimePatches(api, managed != null);
             Console.WriteLine("PASS fast loading omits frame-wait clamp, EOS result check, and fog transpiler safety");
-            TestSaveAndFog(api, scratch, fixtures);
+            TestSaveAndFog(api, scratch, fixtures, managed != null);
             return 0;
         }
         catch (Exception ex)
@@ -275,7 +275,7 @@ internal static class VanillaSpeedContractsHarness
             settings.SkipIntroLogos == intro && settings.FastLoadingTransitions == fades, "Incorrect performance flags.");
     }
 
-    private static void TestSaveAndFog(Assembly api, string scratch, string fixtures)
+    private static void TestSaveAndFog(Assembly api, string scratch, string fixtures, bool managedAvailable)
     {
         Type registry = api.GetType("ShelteredAPI.Saves.SaveRegistryCore", true);
         MethodInfo readSave = registry.GetMethod("ReadVanillaSaveInfoFromFile", Static);
@@ -335,6 +335,8 @@ internal static class VanillaSpeedContractsHarness
         VerifyValidated(tryReadValidated, infoType, "<root>" + fullHeader, false);
         VerifyValidated(tryReadValidated, infoType, "<root>" + fullHeader + "<Map>" + new string('Z', 5000), false);
         VerifyValidated(tryReadValidated, infoType, "<root>" + fullHeader + "</root>", true);
+        if (managedAvailable)
+            VerifyTruncatedVanillaMirror(api, registry, scratch, fullHeader, shortValid, truncInside, truncAfterShort, truncAfterLarge);
 
         // Multibyte UTF-8 family name straddling byte offset 4096
         string prefixXml = "<root><SaveInfo><padding>";
@@ -396,6 +398,52 @@ internal static class VanillaSpeedContractsHarness
 
         Console.WriteLine(saves == 0 ? "SKIP real saves: fixtures unavailable" : "PASS real save header parity for " + saves + " fixtures");
         Console.WriteLine(fogPayloads == 0 ? "SKIP real fog payloads: none in available saves" : "PASS fog parity for " + fogPayloads + " real payloads");
+    }
+
+    private static void VerifyTruncatedVanillaMirror(Assembly api, Type registry, string scratch, string header,
+        object validInfo, params object[] invalidInfo)
+    {
+        string oldDirectory = Directory.GetCurrentDirectory();
+        try
+        {
+            Directory.SetCurrentDirectory(scratch);
+            Assembly modApi = Assembly.LoadFrom(Path.Combine(scratch, "ModAPI.dll"));
+            Type bootstrap = modApi.GetType("ModAPI.Harmony.HarmonyBootstrap", true);
+            // The executable harness has no Unity Application.dataPath.
+            bootstrap.GetField("_managerSettings", Static).SetValue(null, new Dictionary<string, string>());
+            bootstrap.GetField("_managerSettingsLoaded", Static).SetValue(null, true);
+            Type comparisonType = api.GetType("ShelteredAPI.Saves.VanillaMirrorComparisonResult", true);
+            object comparison = Activator.CreateInstance(comparisonType);
+            comparisonType.GetField("SlotNumber").SetValue(comparison, 2);
+            comparisonType.GetField("VanillaXmlBytes").SetValue(comparison,
+                Encoding.UTF8.GetBytes("<root>" + header + "<Map>" + new string('Z', 5000)));
+            Type paths = api.GetType("ShelteredAPI.Saves.DirectoryProvider", true);
+            MethodInfo entryPath = paths.GetMethod("EntryPath", new[] { typeof(string), typeof(int), typeof(bool) });
+            string mirror = (string)entryPath.Invoke(null, new object[] { "Standard", 2, false });
+            Require(!File.Exists(mirror), "Truncated mirror regression requires an empty slot.");
+
+            MethodInfo write = registry.GetMethod("WriteStandardVanillaMirrorFromVanilla", Static);
+            object result = write.Invoke(null, new[] { comparison, (object)false, "contract-test" });
+            Require(result == null && !File.Exists(mirror),
+                "Truncated vanilla XML must never create a loadable Standard mirror.");
+
+            FieldInfo unreadable = validInfo.GetType().GetField("XmlUnreadable", Instance);
+            Require(unreadable != null && !(bool)unreadable.GetValue(validInfo), "A valid save must remain loadable.");
+            foreach (object info in invalidInfo)
+                Require((bool)unreadable.GetValue(info), "An occupied truncated save must be exposed as corrupt.");
+
+            Directory.CreateDirectory(Path.GetDirectoryName(mirror));
+            File.WriteAllText(mirror, "<root>" + header);
+            object standard = Activator.CreateInstance(registry, new object[] { "Standard" });
+            object staleEntry = registry.GetMethod("GetSaveBySlot").Invoke(standard, new object[] { 2 });
+            Require(staleEntry != null && (bool)unreadable.GetValue(ReadField(staleEntry, "saveInfo")),
+                "A legacy truncated Standard mirror must also be exposed as corrupt.");
+            Console.WriteLine("PASS truncated native saves cannot create loadable mirrors and legacy corrupt mirrors stay occupied");
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(oldDirectory);
+        }
     }
 
     private static object VerifyEncryptedSave(MethodInfo read, MethodInfo decrypt, string scratch, string label, string xml)

@@ -246,6 +246,7 @@ namespace ShelteredAPI.Saves
                 }
                 catch (Exception ex)
                 {
+                    entry.saveInfo.XmlUnreadable = true;
                     MMLog.WriteError($"Error parsing {savePath}: {ex.Message}");
                 }
             }
@@ -594,13 +595,15 @@ namespace ShelteredAPI.Saves
                 }
 
                 string error;
-                if (!SaveInfoXmlMetadataReader.TryRead(xmlBytes, entry.saveInfo, out error))
+                entry.saveInfo.XmlUnreadable = !SaveInfoXmlMetadataReader.TryRead(xmlBytes, entry.saveInfo, out error);
+                if (entry.saveInfo.XmlUnreadable)
                 {
                     MMLog.WriteWarning("Could not parse save metadata XML: " + error);
                 }
             }
             catch (Exception ex)
             {
+                entry.saveInfo.XmlUnreadable = true;
                 MMLog.WriteError("Failed to parse save metadata: " + ex);
             }
         }
@@ -832,7 +835,8 @@ namespace ShelteredAPI.Saves
         {
             SaveInfo info = new SaveInfo();
             string error;
-            if (!SaveInfoXmlMetadataReader.TryRead(xmlBytes, info, out error))
+            info.XmlUnreadable = !SaveInfoXmlMetadataReader.TryRead(xmlBytes, info, out error);
+            if (info.XmlUnreadable)
             {
                 MMLog.WriteError("Failed to read SaveInfo from XML: " + error);
             }
@@ -860,7 +864,7 @@ namespace ShelteredAPI.Saves
             catch (Exception ex)
             {
                 MMLog.WriteError($"Failed to read vanilla save info for slot {slotNumber}: {ex.Message}");
-                return new SaveInfo();  // Unreadable slots remain occupied to prevent overwrite.
+                return new SaveInfo { XmlUnreadable = true };
             }
         }
 
@@ -878,7 +882,8 @@ namespace ShelteredAPI.Saves
                         byte[] whole = new byte[(int)fileLength];
                         int wholeRead = ReadExact(file, whole, whole.Length);
                         byte[] wholeXml = DecryptVanillaSave(whole, wholeRead, 0);
-                        if (!SaveInfoXmlMetadataReader.TryReadValidatedStreaming(wholeXml, info, out error))
+                        info.XmlUnreadable = !SaveInfoXmlMetadataReader.TryReadValidatedStreaming(wholeXml, info, out error);
+                        if (info.XmlUnreadable)
                             MMLog.WriteError("Failed to read SaveInfo from XML: " + error);
                         return info;
                     }
@@ -898,13 +903,15 @@ namespace ShelteredAPI.Saves
                 }
 
                 byte[] fullXml = DecryptVanillaSave(File.ReadAllBytes(fullPath));
-                if (!SaveInfoXmlMetadataReader.TryReadValidatedStreaming(fullXml, info, out error))
+                info.XmlUnreadable = !SaveInfoXmlMetadataReader.TryReadValidatedStreaming(fullXml, info, out error);
+                if (info.XmlUnreadable)
                     MMLog.WriteError("Failed to read SaveInfo from XML: " + error);
                 return info;
             }
 
             byte[] xml = DecryptVanillaSave(File.ReadAllBytes(fullPath));
-            if (!SaveInfoXmlMetadataReader.TryReadDom(xml, info, out error))
+            info.XmlUnreadable = !SaveInfoXmlMetadataReader.TryReadDom(xml, info, out error);
+            if (info.XmlUnreadable)
                 MMLog.WriteError("Failed to read SaveInfo from XML: " + error);
 
             return info;
@@ -1122,6 +1129,10 @@ namespace ShelteredAPI.Saves
             if (xmlBytes == null || xmlBytes.Length == 0)
                 return null;
 
+            SaveInfo saveInfo = ReadSaveInfoFromXml(xmlBytes);
+            if (saveInfo.XmlUnreadable)
+                return null;
+
             string scenarioId = ScenarioSaveIdGuards.StandardStorageScenarioId;
             SaveRegistryCore registry = new SaveRegistryCore(scenarioId);
             SaveEntry existing = registry.GetSaveBySlot(comparison.SlotNumber);
@@ -1140,7 +1151,7 @@ namespace ShelteredAPI.Saves
                 return null;
 
             SlotManifest manifest = CreateVanillaMirrorManifest(
-                ReadSaveInfoFromXml(xmlBytes),
+                saveInfo,
                 comparison.SlotNumber,
                 comparison.SourceVanillaCrc32,
                 comparison.SourceVanillaLastWriteUtc);
@@ -1185,8 +1196,12 @@ namespace ShelteredAPI.Saves
             if (!needsWrite)
                 return;
 
+            SaveInfo saveInfo = ReadSaveInfoFromXml(comparison.VanillaXmlBytes);
+            if (saveInfo.XmlUnreadable)
+                return;
+
             SlotManifest updated = CreateVanillaMirrorManifest(
-                ReadSaveInfoFromXml(comparison.VanillaXmlBytes),
+                saveInfo,
                 comparison.SlotNumber,
                 comparison.SourceVanillaCrc32,
                 comparison.SourceVanillaLastWriteUtc);
@@ -1341,8 +1356,11 @@ namespace ShelteredAPI.Saves
             try
             {
                 SaveEntry imported = WriteStandardVanillaMirrorFromVanilla(comparison, false, "missing-mirror-import");
-                MMLog.WriteInfo("[VanillaImport] Imported vanilla slot " + slotNumber
-                    + " into SMM Standard Slot_" + slotNumber + " and left the vanilla file untouched.");
+                if (imported != null)
+                {
+                    MMLog.WriteInfo("[VanillaImport] Imported vanilla slot " + slotNumber
+                        + " into SMM Standard Slot_" + slotNumber + " and left the vanilla file untouched.");
+                }
                 return imported;
             }
             catch (Exception ex)
