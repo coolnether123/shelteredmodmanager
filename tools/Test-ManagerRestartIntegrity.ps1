@@ -24,7 +24,8 @@ public static class RestartFixture {
     $start.Arguments = '"' + $marker + '"'
     $start.UseShellExecute = $false
     try {
-        $process = $assembly.GetType('ManagerUpdater.ManagerProcessLauncher').GetMethod('Start').Invoke($null, [object[]]@($start.PSObject.BaseObject,$log.PSObject.BaseObject))
+        $launcher = $assembly.GetType('ManagerUpdater.ManagerProcessLauncher').GetMethod('Start')
+        $process = $launcher.Invoke($null, [object[]]@($start.PSObject.BaseObject, $log.PSObject.BaseObject, $null))
         try {
             if (-not $process.WaitForExit(10000)) { throw 'Synthetic restart did not exit.' }
             if ($process.ExitCode -ne 0) { throw 'Synthetic restart failed.' }
@@ -32,7 +33,10 @@ public static class RestartFixture {
     } finally { $log.Dispose() }
     if ([IO.File]::ReadAllText($marker) -ne 'False') { throw 'Restarted process was elevated.' }
     $source = Get-Content -LiteralPath (Join-Path $RepoRoot 'ManagerUpdater\Program.cs') -Raw
-    if ([regex]::Matches($source, 'ManagerProcessLauncher.Start\(start(?:Info)?, log\)').Count -ne 2) { throw 'Both restart paths must use the integrity-aware launcher.' }
+    if ($source -notmatch 'ManagerProcessLauncher\.Start\(start,\s*log\)' -or
+        $source -notmatch 'ManagerProcessLauncher\.Start\(startInfo,\s*log,\s*delegate\(string tempPath\)') {
+        throw 'Both restart paths must use the integrity-aware launcher, including the health-check arguments.'
+    }
     $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     Write-Output "Restart integrity checks passed: 4 assertions, 0 failed. Elevated caller: $elevated."
 } finally {
