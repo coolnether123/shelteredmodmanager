@@ -98,16 +98,25 @@ namespace Manager.Core.Services
                 if (client != null)
                     Send(client, initial);
                 int sent = 0;
-                using (var timer = new Timer(delegate
+                using (var callbacksFinished = new ManualResetEvent(false))
                 {
-                    if (drip == null)
-                        return;
-                    try { Send(client, drip); Interlocked.Increment(ref sent); }
-                    catch (IOException) { }
-                    catch (ObjectDisposedException) { }
-                }, null, 20, 20))
-                {
-                    session.Finish(1500);
+                    var timer = new Timer(delegate
+                    {
+                        if (drip == null)
+                            return;
+                        try { Send(client, drip); Interlocked.Increment(ref sent); }
+                        catch (IOException) { }
+                    }, null, 20, 20);
+                    try
+                    {
+                        session.Finish(1500);
+                    }
+                    finally
+                    {
+                        // A queued write can still use the client after Timer.Dispose() returns.
+                        timer.Dispose(callbacksFinished);
+                        callbacksFinished.WaitOne();
+                    }
                 }
                 Check(session.Result == null && session.Error == TimeoutError,
                     "A stalled or dripping callback did not report the overall timeout: " + session.Error);
