@@ -1,7 +1,9 @@
+using Smm.Saves;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Web.Script.Serialization;
 using System.Xml;
 using Manager.Core.Models;
 
@@ -70,7 +72,7 @@ namespace Manager.Core.Services
                 byte[] encrypted = File.ReadAllBytes(path);
                 byte[] decrypted = Decrypt(encrypted);
                 string xmlContent = Encoding.UTF8.GetString(decrypted);
-                return ParseSaveXml(xmlContent, slot, false);
+                return ParseSaveXml(xmlContent, decrypted, slot, false);
             }
             catch { return null; }
         }
@@ -79,13 +81,41 @@ namespace Manager.Core.Services
         {
             try
             {
-                string xmlContent = File.ReadAllText(path);
-                return ParseSaveXml(xmlContent, slot, true);
+                byte[] bytes = File.ReadAllBytes(path);
+                using (var reader = new StreamReader(new MemoryStream(bytes)))
+                {
+                    var save = ParseSaveXml(reader.ReadToEnd(), bytes, slot, true);
+                    if (!string.IsNullOrEmpty(save.AutoLoadIdentity))
+                        save.AutoLoadIdentity = ReadCustomLineage(Path.GetDirectoryName(path)) ?? save.AutoLoadIdentity;
+                    return save;
+                }
             }
             catch { return null; }
         }
 
-        private SaveSlotInfo ParseSaveXml(string xmlContent, int slot, bool isCustom)
+        private static string ReadCustomLineage(string slotDirectory)
+        {
+            try
+            {
+                var file = new FileInfo(Path.Combine(slotDirectory, "backup.identity.json"));
+                if (!file.Exists || file.Length > 4096)
+                    return null;
+
+                var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(file.FullName));
+                object schema;
+                object lineage;
+                if (data == null || !data.TryGetValue("schemaVersion", out schema) || !Equals(schema, 1)
+                    || !data.TryGetValue("lineageId", out lineage))
+                    return null;
+                return AutoLoadSaveIdentity.FromLineage(lineage as string);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private SaveSlotInfo ParseSaveXml(string xmlContent, byte[] bytes, int slot, bool isCustom)
         {
             try
             {
@@ -110,6 +140,8 @@ namespace Manager.Core.Services
                     info.SaveTime = infoNode.SelectSingleNode("timestamp")?.InnerText ?? "Unknown";
                 }
 
+                if (infoNode != null)
+                    info.AutoLoadIdentity = AutoLoadSaveIdentity.Compute(bytes);
                 return info;
             }
             catch 

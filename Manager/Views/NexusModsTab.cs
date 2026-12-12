@@ -1360,7 +1360,9 @@ namespace Manager.Views
                     file,
                     targetContext,
                     out errorMessage,
-                    out fileRejected);
+                    out fileRejected,
+                    SelectArchiveMods,
+                    ConfirmBundleReplacement);
             }
             catch (Exception ex)
             {
@@ -1371,6 +1373,25 @@ namespace Manager.Views
             {
                 ReleaseInstallWorkLease(leaseToken);
             }
+        }
+
+        private IList<ArchiveMod> SelectArchiveMods(IList<ArchiveMod> mods, IList<string> versions)
+        {
+            if (IsDisposed || Disposing)
+                return null;
+            if (InvokeRequired)
+                return (IList<ArchiveMod>)Invoke(new Func<IList<ArchiveMod>>(() => SelectArchiveMods(mods, versions)));
+            return ManagerDialog.SelectArchiveMods(FindForm(), mods, versions);
+        }
+
+        private bool ConfirmBundleReplacement(string name, string existingPath)
+        {
+            if (IsDisposed || Disposing)
+                return false;
+            if (InvokeRequired)
+                return (bool)Invoke(new Func<bool>(() => ConfirmBundleReplacement(name, existingPath)));
+            return ManagerDialog.Confirm(FindForm(), "Replace mod?", "Replace " + name + " with the version in this ZIP?",
+                "Replace mod", ActionButtonKind.Primary);
         }
 
         private InstallWorkLeaseResult TryAcquireInstallWorkLease(BatchInstall batch, out Guid leaseToken)
@@ -2164,12 +2185,25 @@ namespace Manager.Views
                 BeginInvoke((MethodInvoker)delegate
                 {
                     UpdateActionButtons();
-                    EmitActivity("Install complete: " + mod.Name + " -> " + result.InstalledPath);
-                    if (!string.IsNullOrEmpty(result.VerificationSummary))
-                        EmitActivity("Install verified: " + result.VerificationSummary);
+                    if (result.BundleInstalls == null)
+                    {
+                        EmitActivity("Install complete: " + mod.Name + " -> " + result.InstalledPath);
+                        if (!string.IsNullOrEmpty(result.VerificationSummary))
+                            EmitActivity("Install verified: " + result.VerificationSummary);
+                    }
+                    else
+                    {
+                        foreach (NexusInstallResult item in result.BundleInstalls)
+                            EmitActivity("Installed " + item.InstalledName + ".");
+                        if (result.BundleWarnings.Count > 0)
+                            ManagerDialog.ShowNotice(this, "Some mods could not be installed",
+                                string.Join(Environment.NewLine, result.BundleWarnings.ToArray()));
+                    }
                     if (InstallCompleted != null)
                         InstallCompleted();
-                    OnBatchInstallFinished(batch, true, mod.Name, null);
+                    bool installedTarget = result.BundleInstalls == null || result.InstalledNexusTarget;
+                    OnBatchInstallFinished(batch, installedTarget, mod.Name,
+                        installedTarget ? null : "The requested package wasn't among the installed mods.");
                 });
             }
             catch { }

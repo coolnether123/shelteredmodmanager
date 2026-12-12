@@ -7,6 +7,7 @@
     <RepoRoot Condition="'$(RepoRoot)' == ''">$(MSBuildThisFileDirectory)..\..\..</RepoRoot>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="$(RepoRoot)\Shared\AutoLoadSaveIdentity.cs" Link="Repo\AutoLoadSaveIdentity.cs" />
     <Compile Include="$(RepoRoot)\ModAPI\Util\ManualJson.cs" Link="Repo\ManualJson.cs" />
     <Compile Include="$(RepoRoot)\ModAPI\Util\AtomicTextFile.cs" Link="Repo\AtomicTextFile.cs" />
     <Compile Include="$(RepoRoot)\ModAPI\Core\ISaveRuntimeAdapter.cs" Link="Repo\ISaveRuntimeAdapter.cs" />

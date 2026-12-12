@@ -13,6 +13,7 @@ namespace ShelteredAPI.Saves.Runtime
         {
             public string ScenarioId;
             public string SaveId;
+            public string ExpectedSaveIdentity;
         }
 
         internal sealed class PendingOperation
@@ -104,6 +105,32 @@ namespace ShelteredAPI.Saves.Runtime
                 _activeCustomProxySlot = SaveManager.SaveType.Invalid;
                 _activeMirroredVanillaSession = null;
             }
+        }
+
+        private static bool HasActiveScenarioSession()
+        {
+            return _activeMirroredVanillaSession == null && _activeCustomSave != null
+                && IsCustomScenario(_activeCustomSave.scenarioId);
+        }
+
+        internal static SaveEntry GetActiveScenarioSave()
+        {
+            lock (Sync)
+                return HasActiveScenarioSession() ? _activeCustomSave.Copy() : null;
+        }
+
+        internal static void ClearActiveScenarioSession()
+        {
+            lock (Sync)
+            {
+                if (HasActiveScenarioSession())
+                    ClearActiveCustomSession();
+            }
+        }
+
+        private static bool IsCustomScenario(string scenarioId)
+        {
+            return !string.IsNullOrEmpty(scenarioId) && !ScenarioSaveIdGuards.IsReservedStorageId(scenarioId);
         }
 
         internal static bool HasActiveCustomSessionFor(SaveManager.SaveType type)
@@ -241,12 +268,17 @@ namespace ShelteredAPI.Saves.Runtime
             }
         }
 
-        internal static void QueueLoad(SaveManager.SaveType type, string scenarioId, string saveId)
+        internal static void QueueLoad(SaveManager.SaveType type, string scenarioId, string saveId, string expectedSaveIdentity = null)
         {
             EnsureProxyInjected();
             lock (Sync)
             {
-                PendingLoads[type] = new Target { ScenarioId = scenarioId, SaveId = saveId };
+                PendingLoads[type] = new Target
+                {
+                    ScenarioId = scenarioId,
+                    SaveId = saveId,
+                    ExpectedSaveIdentity = expectedSaveIdentity
+                };
             }
         }
 
@@ -276,10 +308,34 @@ namespace ShelteredAPI.Saves.Runtime
         internal static void QueueSave(SaveManager.SaveType type, string scenarioId, string saveId)
         {
             EnsureProxyInjected();
+            var next = new Target { ScenarioId = scenarioId, SaveId = saveId };
+            Target previous;
             lock (Sync)
             {
-                PendingSaves[type] = new Target { ScenarioId = scenarioId, SaveId = saveId };
+                PendingSaves.TryGetValue(type, out previous);
+                PendingSaves[type] = next;
             }
+            ReportReservationChange(type, previous, next);
+        }
+
+        private static void ReportReservationChange(SaveManager.SaveType type, Target previous, Target next)
+        {
+            if (type != SaveManager.SaveType.Slot1 && type != SaveManager.SaveType.Slot2 &&
+                type != SaveManager.SaveType.Slot3)
+                return;
+
+            string oldOwner = previous != null && IsCustomScenario(previous.ScenarioId) ? previous.ScenarioId : null;
+            string newOwner = next != null && IsCustomScenario(next.ScenarioId) ? next.ScenarioId : null;
+            if (string.Equals(oldOwner, newOwner, System.StringComparison.OrdinalIgnoreCase))
+                return;
+
+            int slot = type == SaveManager.SaveType.Slot1 ? 1 : type == SaveManager.SaveType.Slot2 ? 2 : 3;
+            ShelteredAPI.Saves.Events.RaiseReservationChanged(slot, new SlotReservation
+            {
+                physicalSlot = slot,
+                usage = newOwner == null ? SaveSlotUsage.Standard : SaveSlotUsage.CustomScenario,
+                scenarioId = newOwner
+            });
         }
 
         internal static bool ClearPendingLoad(SaveManager.SaveType type)
@@ -293,24 +349,23 @@ namespace ShelteredAPI.Saves.Runtime
 
         internal static bool ClearPendingSave(SaveManager.SaveType type)
         {
-            lock (Sync)
-            {
-                return PendingSaves.Remove(type);
-            }
+            return RemovePendingSave(type, null);
         }
 
         internal static bool ClearPendingSaveIfMatches(SaveManager.SaveType type, Target expectedTarget)
         {
-            if (expectedTarget == null)
-                return false;
+            return expectedTarget != null && RemovePendingSave(type, expectedTarget);
+        }
 
+        private static bool RemovePendingSave(SaveManager.SaveType type, Target expectedTarget)
+        {
+            Target currentTarget;
             lock (Sync)
             {
-                Target currentTarget;
                 if (!PendingSaves.TryGetValue(type, out currentTarget))
                     return false;
 
-                bool matches = object.ReferenceEquals(currentTarget, expectedTarget)
+                bool matches = expectedTarget == null || object.ReferenceEquals(currentTarget, expectedTarget)
                     || (currentTarget != null
                         && string.Equals(
                             SaveStorageRouter.NormalizeScenarioId(currentTarget.ScenarioId),
@@ -321,8 +376,10 @@ namespace ShelteredAPI.Saves.Runtime
                 if (!matches)
                     return false;
 
-                return PendingSaves.Remove(type);
+                PendingSaves.Remove(type);
             }
+            ReportReservationChange(type, currentTarget, null);
+            return true;
         }
 
         internal static bool ClearPendingLoadIfMatches(SaveManager.SaveType type, Target expectedTarget)
@@ -390,22 +447,18 @@ namespace ShelteredAPI.Saves.Runtime
                 }
             }
 
+            var removedSaves = new List<KeyValuePair<SaveManager.SaveType, Target>>();
             lock (Sync)
             {
-                var saveKeys = new List<SaveManager.SaveType>();
                 foreach (var pair in PendingSaves)
-                {
                     if (pair.Key == requestedType || (pair.Value != null && pair.Value.SaveId == deletedSaveId))
-                    {
-                        saveKeys.Add(pair.Key);
-                    }
-                }
+                        removedSaves.Add(pair);
 
-                for (int i = 0; i < saveKeys.Count; i++)
-                {
-                    PendingSaves.Remove(saveKeys[i]);
-                }
+                foreach (var pair in removedSaves)
+                    PendingSaves.Remove(pair.Key);
             }
+            foreach (var pair in removedSaves)
+                ReportReservationChange(pair.Key, pair.Value, null);
         }
 
         internal static string GetSaveSlotKey(SaveManager.SaveType type)
@@ -414,7 +467,7 @@ namespace ShelteredAPI.Saves.Runtime
             if (type == SaveManager.SaveType.Invalid) return "Invalid";
 
             Target pendingLoad;
-            if (TryGetPendingLoad(type, out pendingLoad) && pendingLoad != null)
+            if (TryGetPendingLoad(type, out pendingLoad) && pendingLoad != null && pendingLoad.SaveId != null)
             {
                 return string.Format("{0}_{1}", pendingLoad.ScenarioId, pendingLoad.SaveId);
             }

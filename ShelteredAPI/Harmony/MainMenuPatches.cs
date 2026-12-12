@@ -42,7 +42,8 @@ namespace ShelteredAPI.Harmony
                         ShelteredDeferredPatchTriggers.ApplySaveFlowCritical("MainMenu.OnShow auto-load");
                         ShelteredDeferredPatchTriggers.ApplyGameplayDeferred("MainMenu.OnShow auto-load");
                     }
-                    HandleAutoLoad(__instance);
+                    SaveCondenseManager.CheckOnStartup();
+                    HandleAutoLoad(autoLoadSlot);
                 }
 
                 // If we returned to Main Menu, the app is still alive and future load/save flows
@@ -123,7 +124,6 @@ namespace ShelteredAPI.Harmony
 
         private static void TryShowStartupCondensePrompt(bool suppressForManagerLaunch)
         {
-            SaveCondenseManager.CheckOnStartup();
             if (!SaveCondenseManager.NeedsPrompt())
                 return;
 
@@ -159,73 +159,63 @@ namespace ShelteredAPI.Harmony
             menu.OnPlayButtonPressed(); // This triggers the fade-out
         }
 
-        private static void HandleAutoLoad(MainMenu __instance)
+        private static void HandleAutoLoad(int requestedSlot)
         {
+            if (requestedSlot == AutoLoadFlow.NewSaveSentinel)
+            {
+                MMLog.Write("Auto-new-save requested. Navigating to new game flow.");
+                AutoLoadFlow.BeginNewSave();
+                return;
+            }
+
+            AutoLoadFlow.Reset();
+            if (requestedSlot <= 0) return;
+
+            SaveManager.SaveType transport = SaveManager.SaveType.Invalid;
             try
             {
-                int slot = HarmonyBootstrap.ReadManagerInt("AutoLoadSaveSlot", 0);
-                if (slot == AutoLoadFlow.NewSaveSentinel)
+                string identity = HarmonyBootstrap.ReadManagerString("AutoLoadSaveIdentity", null);
+                int slot;
+                string contentHash;
+                if (!SaveRegistryCore.TryResolveAutoLoadSlot(requestedSlot, identity, out slot, out contentHash))
                 {
-                    MMLog.Write("Auto-new-save requested. Navigating to new game flow.");
-                    AutoLoadFlow.BeginNewSave();
+                    ShowAutoLoadUnavailable();
                     return;
                 }
 
-                if (slot <= 0)
+                SaveEntry entry = slot > 3 ? ExpandedVanillaSaves.GetBySlot(slot) : null;
+                SaveInfo info = slot <= 3 ? SaveRegistryCore.ReadVanillaSaveInfo(slot) : entry?.saveInfo;
+                if (info == null)
                 {
-                    AutoLoadFlow.Reset();
+                    ShowAutoLoadUnavailable();
                     return;
                 }
 
-                AutoLoadFlow.Reset();
+                int loadSlot = entry == null ? slot : 1;
+                transport = (SaveManager.SaveType)loadSlot;
+                DifficultyManager.StoreMenuDifficultySettings(
+                    info.rainDiff, info.resourceDiff, info.breachDiff, info.factionDiff,
+                    info.moodDiff, info.mapSize, info.fog);
 
-                MMLog.Write($"Auto-loading save slot {slot} requested via config.");
-
-                if (slot <= 3)
-                {
-                    // Vanilla Load
-                    var info = SaveRegistryCore.ReadVanillaSaveInfo(slot);
-                    if (info == null)
-                    {
-                        MMLog.Write("Vanilla slot empty or unreadable. Ignoring.");
-                        return;
-                    }
-
-                    DifficultyManager.StoreMenuDifficultySettings(
-                        info.rainDiff, info.resourceDiff, info.breachDiff, info.factionDiff, 
-                        info.moodDiff, info.mapSize, info.fog);
-
-                    SaveManager.instance.SetSlotToLoad(slot);
-                    MMLog.Write($"Initiated vanilla load for slot {slot}");
-                }
-                else
-                {
-                    // Custom Load
-                    var entry = ExpandedVanillaSaves.GetBySlot(slot);
-                    if (entry == null || !System.IO.File.Exists(DirectoryProvider.EntryPath("Standard", slot)))
-                    {
-                        MMLog.Write($"Custom slot {slot} empty or missing. Ignoring.");
-                        return;
-                    }
-
-                    // For auto-load, we use Slot 1 as the proxy carrier
-                    var virtualSaveType = SaveManager.SaveType.Slot1;
-                    SaveRuntimeState.QueueLoad(virtualSaveType, "Standard", entry.id);
-
-                    DifficultyManager.StoreMenuDifficultySettings(
-                        entry.saveInfo.rainDiff, entry.saveInfo.resourceDiff, entry.saveInfo.breachDiff, 
-                        entry.saveInfo.factionDiff, entry.saveInfo.moodDiff, entry.saveInfo.mapSize, 
-                        entry.saveInfo.fog);
-
-                    SaveManager.instance.SetSlotToLoad(1);
-                    MMLog.Write($"Initiated custom load for slot {slot} via virtual slot 1");
-                }
+                SaveRuntimeState.QueueLoad(transport, entry?.scenarioId, entry?.id, contentHash);
+                SaveManager.instance.SetSlotToLoad(loadSlot);
+                MMLog.WriteInfo("[AutoLoad] Requested save identity resolved to slot " + slot + ".");
             }
             catch (Exception ex)
             {
-                AutoLoadFlow.Reset();
-                MMLog.WriteError("Failed: " + ex.Message);
+                if (transport != SaveManager.SaveType.Invalid)
+                    SaveRuntimeState.ClearPendingLoad(transport);
+                MMLog.WriteWarning("[AutoLoad] " + ex.Message);
+                ShowAutoLoadUnavailable();
             }
+        }
+
+        private static void ShowAutoLoadUnavailable()
+        {
+            const string message = "The selected save could not be identified. No save was loaded. "
+                + "Choose a save again in Manager or load it from the game menu.";
+            MMLog.WriteWarning("[AutoLoad] " + message);
+            MessageBox.Show(MessageBoxButtons.Okay_Button, message, null, null, null, false);
         }
     }
 

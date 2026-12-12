@@ -1,3 +1,6 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace ShelteredAPI.Saves
 {
     /// <summary>
@@ -8,7 +11,7 @@ namespace ShelteredAPI.Saves
         /// <summary>Returns the scenario-scoped save currently bound to the running world, if any.</summary>
         public static SaveEntry GetActiveScenarioSave()
         {
-            return Runtime.SaveRuntimeState.ActiveCustomSave;
+            return Runtime.SaveRuntimeState.GetActiveScenarioSave();
         }
 
         /// <summary>Returns whether a matching scenario new-game target is queued for a transport slot.</summary>
@@ -27,7 +30,7 @@ namespace ShelteredAPI.Saves
         /// <summary>Clears the process-local active scenario save binding.</summary>
         public static void ClearActiveScenarioSession()
         {
-            Runtime.SaveRuntimeState.ClearActiveCustomSession();
+            Runtime.SaveRuntimeState.ClearActiveScenarioSession();
         }
 
         public static SaveEntry[] ListStandard()
@@ -60,13 +63,19 @@ namespace ShelteredAPI.Saves
             return ExpandedVanillaSaves.GetBySlot(absoluteSlot);
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static SaveEntry CreateStandard(SaveCreateOptions options)
         {
+            if (!string.IsNullOrEmpty(options == null ? null : options.extraJson))
+                SaveRegistryCore.WarnUnsupportedExtraJson(Assembly.GetCallingAssembly());
             return ExpandedVanillaSaves.Create(options);
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static SaveEntry OverwriteStandard(string saveId, SaveOverwriteOptions options, byte[] xmlBytes)
         {
+            if (!string.IsNullOrEmpty(options == null ? null : options.extraJson))
+                SaveRegistryCore.WarnUnsupportedExtraJson(Assembly.GetCallingAssembly());
             return ExpandedVanillaSaves.Overwrite(saveId, options, xmlBytes);
         }
 
@@ -90,13 +99,19 @@ namespace ShelteredAPI.Saves
             return ScenarioSaves.Get(scenarioId, saveId);
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static SaveEntry CreateScenario(string scenarioId, SaveCreateOptions options)
         {
+            if (!string.IsNullOrEmpty(options == null ? null : options.extraJson))
+                SaveRegistryCore.WarnUnsupportedExtraJson(Assembly.GetCallingAssembly());
             return ScenarioSaves.Create(scenarioId, options);
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static SaveEntry CreateNextScenario(string scenarioId, SaveCreateOptions options)
         {
+            if (!string.IsNullOrEmpty(options == null ? null : options.extraJson))
+                SaveRegistryCore.WarnUnsupportedExtraJson(Assembly.GetCallingAssembly());
             return ScenarioSaves.CreateNext(scenarioId, options);
         }
 
@@ -105,8 +120,11 @@ namespace ShelteredAPI.Saves
             return ScenarioSaves.GetNextAvailableSlot(scenarioId);
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public static SaveEntry OverwriteScenario(string scenarioId, string saveId, SaveOverwriteOptions options, byte[] xmlBytes)
         {
+            if (!string.IsNullOrEmpty(options == null ? null : options.extraJson))
+                SaveRegistryCore.WarnUnsupportedExtraJson(Assembly.GetCallingAssembly());
             return ScenarioSaves.Overwrite(scenarioId, saveId, options, xmlBytes);
         }
 

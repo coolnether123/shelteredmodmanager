@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
+using Manager.Core.Services;
 using System.Windows.Forms;
 
 namespace Manager.Controls
@@ -107,6 +109,49 @@ namespace Manager.Controls
             };
             AddRow(check);
             return check;
+        }
+
+        internal static IList<ArchiveMod> SelectArchiveMods(IWin32Window owner, IList<ArchiveMod> mods, IList<string> versions)
+        {
+            using (var dialog = new ManagerDialog("Install mods", "Choose mods to install",
+                "Choose which mods from this ZIP to install."))
+            {
+                if (versions.Count > 0)
+                    dialog.AddLines(versions);
+
+                var list = new FlowLayoutPanel
+                {
+                    Width = 516,
+                    Height = Math.Min(8, mods.Count) * 44 + 3,
+                    FlowDirection = FlowDirection.TopDown,
+                    WrapContents = false,
+                    AutoScroll = true,
+                    Margin = new Padding(0, 0, 0, 12)
+                };
+                var checks = new List<CheckBox>();
+                foreach (ArchiveMod mod in mods)
+                {
+                    var check = new ThemedCheckBox
+                    {
+                        Text = mod.Name + Environment.NewLine + mod.Version + "  |  " + mod.Author,
+                        Checked = true,
+                        Width = 484,
+                        Height = 40,
+                        Margin = new Padding(4, 0, 0, 4)
+                    };
+                    checks.Add(check);
+                    list.Controls.Add(check);
+                }
+                dialog.AddRow(list);
+                var install = dialog.AddButton("Install selected", DialogResult.OK, ActionButtonKind.Primary);
+                dialog.AddButton("Cancel", DialogResult.Cancel, ActionButtonKind.Quiet);
+                foreach (CheckBox check in checks)
+                    check.CheckedChanged += delegate { install.Enabled = checks.Any(item => item.Checked); };
+
+                if (dialog.ShowDialog(owner) != DialogResult.OK)
+                    return null;
+                return mods.Where((mod, index) => checks[index].Checked).ToArray();
+            }
         }
 
         public TextBox AddTextInput(string label, string value)

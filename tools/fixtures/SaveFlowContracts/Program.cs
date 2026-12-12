@@ -12,6 +12,7 @@ using ShelteredAPI.Saves;
 using ShelteredAPI.Saves.Backups;
 using ShelteredAPI.Saves.Paging;
 using ShelteredAPI.Saves.Runtime;
+using Smm.Saves;
 
 internal static class Program
 {
@@ -47,7 +48,13 @@ internal static class Program
             failures += Run("Restored XML and mod data come from the same save", RestoreMatchingBackup);
             failures += Run("Failed backup stops the save before writing mod data", RejectFailedBackup);
             failures += Run("Immediately load a restored deleted slot", LoadRestoredDeletedSlot);
-            Console.WriteLine($"Save flow contracts: {5 - failures} passed, {failures} failed, 0 skipped.");
+            failures += Run("#7 Auto-load resolves the same family after slot organization", OrganizeAndAutoLoad);
+            failures += Run("#11 CreateNext leaves reusable options unchanged", CreateNextLeavesOptionsUnchanged);
+            failures += Run("#18 Scenario session cleanup leaves Standard and mirrored sessions intact", ScenarioCleanupIgnoresBuiltIns);
+            failures += Run("#22 Editing returned entries cannot redirect a delete", SaveEntriesAreDetached);
+            failures += Run("#23 Scenario transport reservations notify on acquisition and release", ScenarioReservationEvents);
+            failures += Run("#14 Unsupported extraJson warns the calling mod once", ExtraJsonWarning);
+            Console.WriteLine($"Save flow contracts: {11 - failures} passed, {failures} failed, 0 skipped.");
             return failures == 0 ? 0 : 1;
         }
         finally
@@ -90,7 +97,7 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            Console.WriteLine("FAIL " + name + ". " + ex.Message);
+            Console.WriteLine("FAIL " + name + ". " + ex);
             return 1;
         }
     }
@@ -193,6 +200,131 @@ internal static class Program
         Require(snapshot.Entry?.absoluteSlot == 4 && snapshot.Entry.id == snapshot.SaveId
             && (string)data.Element("FamilyName") == "SlotFour" && (int)data.Element("DaysSurvived") == 7,
             "The restored entry and immediately loaded data must identify Slot 4's family.");
+    }
+
+    private static void OrganizeAndAutoLoad()
+    {
+        SaveRuntimeState.ClearActiveCustomSession();
+        string originalSlot = DirectoryProvider.SlotRoot(Scenario, 4, false);
+        if (Directory.Exists(originalSlot))
+            Directory.Move(originalSlot, Path.Combine(ModApiPaths.Root, "previous-slot-four"));
+        var desired = SaveXml(53, "Selected");
+        var other = SaveXml(11, "Different");
+        SeedStandardSlot(5, desired);
+        SeedStandardSlot(6, other);
+        string lineage = SaveBackupLineageStore.EnsureCustomLineageId(DirectoryProvider.SlotRoot(Scenario, 5, false));
+        Require(lineage != null, "Could not seed the selected family lineage.");
+        string identity = AutoLoadSaveIdentity.Compute(desired);
+        ((SaveRegistryCore)ExpandedVanillaSaves.Instance).RunCondense();
+        Require(SaveRegistryCore.TryResolveAutoLoadSlot(5, identity, out int slot, out string contentHash) &&
+            slot == 4 && contentHash == identity,
+            "Identity did not follow the requested family to Slot 4.");
+
+        var load = new PlatformLoadOperationService(new PlatformSave_Base());
+        SaveRuntimeState.QueueLoad(Transport, Scenario, "Standard_4", identity);
+        Require(load.Load(Transport) && load.GetLoadedData(out byte[] bytes) && bytes.SequenceEqual(desired),
+            "The platform did not load the exact selected save.");
+        var progressed = SaveXml(54, "Selected");
+        File.WriteAllBytes(DirectoryProvider.EntryPath(Scenario, 4, false), progressed);
+        SaveRuntimeState.QueueLoad(Transport, Scenario, "Standard_4", identity);
+        Require(!load.Load(Transport) && !load.GetLoadedData(out _), "A changed save was allowed through the queued load.");
+        Require(!SaveRegistryCore.TryResolveAutoLoadSlot(5, identity, out _, out _), "A missing snapshot resolved to a different save.");
+        Require(SaveRegistryCore.TryResolveAutoLoadSlot(5, AutoLoadSaveIdentity.FromLineage(lineage), out slot, out contentHash)
+            && slot == 4 && contentHash == AutoLoadSaveIdentity.Compute(progressed),
+            "Campaign identity should still resolve after progress changes the snapshot.");
+
+        File.WriteAllBytes(DirectoryProvider.EntryPath(Scenario, 4, false), desired);
+        File.WriteAllBytes(DirectoryProvider.EntryPath(Scenario, 5, false), desired);
+        Require(!SaveRegistryCore.TryResolveAutoLoadSlot(5, identity, out _, out _), "Duplicate exact matches should be refused.");
+    }
+
+    private static void CreateNextLeavesOptionsUnchanged()
+    {
+        const string custom = "test.next";
+        var options = new SaveCreateOptions { name = "First" };
+        var first = ShelteredSaves.CreateNextScenario(custom, options);
+        Require(ShelteredSaves.OverwriteScenario(custom, first.id, null, SaveXml(4)) != null, "Could not write the first save.");
+        var second = ShelteredSaves.CreateNextScenario(custom, options);
+        Require(options.absoluteSlot == 0 && options.name == "First" && first.absoluteSlot == 1 && second.absoluteSlot == 2,
+            "CreateNext changed its input or reused the first slot.");
+    }
+
+    private static void ScenarioCleanupIgnoresBuiltIns()
+    {
+        var standard = new SaveEntry { id = "Standard_4", scenarioId = Scenario, absoluteSlot = 4 };
+        SaveRuntimeState.SetActiveCustomSession(Transport, standard);
+        Require(ShelteredSaves.GetActiveScenarioSave() == null, "Standard appeared as a custom scenario.");
+        ShelteredSaves.ClearActiveScenarioSession();
+        Require(SaveRuntimeState.ActiveCustomSave == standard, "Scenario cleanup removed Standard.");
+
+        SaveRuntimeState.SetActiveMirroredVanillaSession(Transport, standard, new VanillaSaveRoute());
+        ShelteredSaves.ClearActiveScenarioSession();
+        Require(ShelteredSaves.GetActiveScenarioSave() == null &&
+            SaveRuntimeState.TryGetActiveMirroredVanillaSessionFor(Transport, out _), "Scenario cleanup affected the mirror.");
+
+        var custom = new SaveEntry { id = "test.active_1", scenarioId = "test.active" };
+        SaveRuntimeState.SetActiveCustomSession(Transport, custom);
+        Require(ShelteredSaves.GetActiveScenarioSave()?.id == custom.id, "Custom scenario was hidden.");
+        ShelteredSaves.ClearActiveScenarioSession();
+        Require(SaveRuntimeState.ActiveCustomSave == null, "Custom scenario was not cleared.");
+    }
+
+    private static void SaveEntriesAreDetached()
+    {
+        SeedStandardSlot(4, SaveXml(43, "Target"));
+        SeedStandardSlot(5, SaveXml(17, "Neighbor"));
+        var original = ShelteredSaves.GetStandardSlot(4);
+        string expectedId = original.id;
+        int expectedDay = original.saveInfo.daysSurvived;
+        original.absoluteSlot = 5;
+        original.saveInfo.daysSurvived = -1;
+        ShelteredSaves.GetStandard(expectedId).name = "changed returned entry";
+        ShelteredSaves.ListStandard().Single(entry => entry.id == expectedId).absoluteSlot = 5;
+        var reread = ShelteredSaves.GetStandard(expectedId);
+        Require(reread.absoluteSlot == 4 && reread.saveInfo.daysSurvived == expectedDay && reread.name != "changed returned entry",
+            "Mutations escaped into the catalog.");
+        Require(ShelteredSaves.DeleteStandard(expectedId) && !File.Exists(DirectoryProvider.EntryPath(Scenario, 4, false)) &&
+            File.Exists(DirectoryProvider.EntryPath(Scenario, 5, false)), "Deletion touched a different slot.");
+    }
+
+    private static void SeedStandardSlot(int slot, byte[] xml)
+    {
+        string path = DirectoryProvider.EntryPath(Scenario, slot, true);
+        File.WriteAllBytes(path, xml);
+        ExpandedVanillaSaves.InvalidateCache();
+    }
+
+    private static void ScenarioReservationEvents()
+    {
+        var observed = new System.Collections.Generic.List<SlotReservation>();
+        ReservationChangedEvent handler = (slot, reservation) => observed.Add(reservation);
+        ShelteredAPI.Saves.Events.OnReservationChanged += handler;
+        try
+        {
+            SaveRuntimeState.QueueSave(Transport, "test.reservation", "test.reservation_1");
+            SaveRuntimeState.QueueSave(Transport, "test.reservation", "test.reservation_1");
+            SaveRuntimeState.ClearPendingSave(Transport);
+            SaveRuntimeState.QueueSave(Transport, Scenario, "Standard_4");
+            Require(observed.Count == 2 && observed[0].physicalSlot == 1 &&
+                observed[0].usage == SaveSlotUsage.CustomScenario && observed[0].scenarioId == "test.reservation" &&
+                observed[1].usage == SaveSlotUsage.Standard && observed[1].scenarioId == null,
+                "Expected one reservation acquisition and one release.");
+        }
+        finally
+        {
+            ShelteredAPI.Saves.Events.OnReservationChanged -= handler;
+            SaveRuntimeState.ClearPendingSave(Transport);
+        }
+    }
+
+    private static void ExtraJsonWarning()
+    {
+        const string custom = "test.extra";
+        ShelteredSaves.CreateScenario(custom, new SaveCreateOptions { extraJson = "{}" });
+        ShelteredSaves.CreateNextScenario(custom, new SaveCreateOptions { extraJson = "{}" });
+        var warnings = MMLog.Logs.Where(line => line.Contains("unsupported-save-extra-json")).ToArray();
+        Require(warnings.Length == 1 && warnings[0].Contains("RegisterModData") &&
+            warnings[0].Contains(typeof(Program).Assembly.GetName().Name), "Expected one actionable warning naming the caller.");
     }
 
     private static byte[] SaveXml(int day, string family = "Fixture")

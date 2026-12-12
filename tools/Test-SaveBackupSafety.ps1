@@ -117,6 +117,7 @@ Assert-SourcePattern `
 
 Assert-SourcePattern `
     "failed custom backup blocks overwrite" `
+    "Shared\AutoLoadSaveIdentity.cs" `
     "ShelteredAPI\Saves\SaveRegistryCore.cs" `
     "BackupCustomEntryBeforeOverwrite\(entry\).*Refusing to overwrite custom save.*return null"
 

@@ -13,6 +13,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using AssemblyBuilderAccess = System.Reflection.Emit.AssemblyBuilderAccess;
@@ -144,7 +145,7 @@ internal static class ModManagerBehaviorHarness
             // Local installs
             Run("dropped zip with the mod at its root installs under its ID", InstallRootZip);
             Run("dropped zip with a wrapper folder installs the mod folder", InstallWrappedZip);
-            Run("zip with two mods installs the same one every time", InstallAmbiguousZipDeterministic);
+            Run("#12 ZIP picker installs both selected mods and excludes older nested copies", InstallSelectedArchiveMods);
             Run("unsafe, empty, fake and oversized archives are refused", InstallRefusesBadArchives);
             Run("zips that would expand past the size limits are refused before extracting", InstallRefusesSizeBombs);
             Run("Nexus enforces expanded zip and streamed download limits", NexusPackageLimits);
@@ -2066,20 +2067,37 @@ internal static class ModManagerBehaviorHarness
         Check(!Directory.Exists(Path.Combine(mods, "Download v1.2")), "wrapper installed");
     }
 
-    private static void InstallAmbiguousZipDeterministic()
+    private static void InstallSelectedArchiveMods()
     {
         string zip = Path.Combine(_root, "two-" + Guid.NewGuid().ToString("N") + ".zip");
         WriteZip(zip, true,
-            "Zeta Mod/About/About.json", AboutJson("tester.zeta", "Zeta", "1.0"),
-            "Alpha Mod/About/About.json", AboutJson("tester.alpha", "Alpha", "1.0"));
-        for (int i = 0; i < 3; i++)
-        {
-            string mods = NewDir("mods");
-            string modId;
-            string error;
-            Check(Install(zip, mods, false, out modId, out error) != null, "install failed: " + error);
-            Check(modId == "tester.alpha", "run " + i + " installed " + modId);
-        }
+            "Zeta/About/About.json", AboutJson("tester.zeta", "Zeta", "1.0"),
+            "Alpha/About/About.json", AboutJson("tester.alpha", "Alpha", "2.0"),
+            "Alpha/Previous/About/About.json", AboutJson("tester.alpha", "Alpha", "1.0"));
+        string mods = NewDir("mods");
+        string modId, error;
+        Check(Install(zip, mods, false, out modId, out error) == null && error.Contains("choose which mods"),
+            "A multi-mod ZIP without a selector should not silently pick a mod.");
+
+        var install = typeof(NexusInstallService).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic)
+            .Single(item => item.Name == "InstallLocalPackage" && item.GetParameters().Length == 5);
+        Type selectorType = install.GetParameters()[3].ParameterType;
+        Type archiveModType = selectorType.GetGenericArguments()[0].GetGenericArguments()[0];
+        MethodInfo choose = typeof(ModManagerBehaviorHarness).GetMethod("SelectReviewMods", BindingFlags.Static | BindingFlags.NonPublic);
+        var selector = Delegate.CreateDelegate(selectorType, choose.MakeGenericMethod(archiveModType));
+        object[] arguments = { zip, mods, null, selector, null };
+        Check(install.Invoke(new NexusInstallService(), arguments) != null, "Bundle install failed: " + arguments[4]);
+        string[] packages = Directory.GetFiles(mods, "About.json", SearchOption.AllDirectories);
+        Check(packages.Length == 2, "Expected two packaged manifests without older nested copies.");
+        Check(packages.Any(path => File.ReadAllText(path).Contains("tester.zeta")) &&
+              packages.Any(path => File.ReadAllText(path).Contains("tester.alpha") && File.ReadAllText(path).Contains("2.0")),
+            "The selected packages or highest version were missing.");
+    }
+
+    private static IList<T> SelectReviewMods<T>(IList<T> choices, IList<string> notices)
+    {
+        Check(choices.Count == 2 && notices.Count == 1 && notices[0].Contains("2.0"), "Expected two choices and a duplicate-version notice.");
+        return choices;
     }
 
     private static void InstallRefusesBadArchives()
@@ -3702,7 +3720,7 @@ internal static class ModManagerBehaviorHarness
             Call(f.Tab, "SwitchProfile", "Changed");
             Same(new List<string> { "test.added" }, f.ReadOrder(), "profile used a stale installed inventory");
             Check(f.Mod("test.added").IsEnabled, "the newly installed profile mod was not shown as active");
-            Check(f.Banner.IndexOf("1 mod in it isn't installed") >= 0, "the removed folder was not reported as missing");
+            Check(f.Banner.Contains("Missing mods (1)"), "the removed folder was not reported as missing");
         }
     }
 
@@ -3854,7 +3872,12 @@ internal static class ModManagerBehaviorHarness
         Call(f.Tab, "SwitchProfile", "Partial");
         string[] order = f.ReadOrder();
         Check(order[0] == "test.spare" && order[1] == "test.solo" && Array.IndexOf(order, "gone.mod") < 0, "partial profile: " + string.Join(", ", order));
-        Check(f.Banner.IndexOf("1 mod in it isn't installed") >= 0, "missing mods are reported: " + f.Banner);
+        Check(f.Banner.Contains("Missing mods (1): Gone"), "missing mods are reported: " + f.Banner);
+        Call(f.Tab, "SwitchProfile", "Lean");
+        Check(service.TryLoadProfile(f.ModsPath, "Partial", out partial, out error) &&
+            ModListFileService.OrderOf(partial).SequenceEqual(new[] { "gone.mod", "test.spare", "test.solo" }),
+            "missing mods retain their position and metadata when switching away");
+        Call(f.Tab, "SwitchProfile", "Partial");
 
         Call(f.Tab, "SwitchProfile", "Does not exist");
         Check(((NoticeBanner)Field(f.Tab, "_actionBanner")).Kind == NoticeKind.Error, "missing profile reported");

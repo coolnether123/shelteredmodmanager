@@ -215,7 +215,11 @@ namespace ModAPI.Core
         public static void WriteWarning(string m) => Logs.Add("[WARN] " + m);
         public static void WriteError(string m) => Logs.Add("[ERR] " + m);
         public static void WriteException(Exception ex, string ctx) => Logs.Add("[EXC] " + ctx + ": " + ex);
-        public static void WarnOnce(string k, string m) => Logs.Add("[WARNONCE] " + k + ": " + m);
+        private static readonly HashSet<string> Warnings = new HashSet<string>();
+        public static void WarnOnce(string k, string m)
+        {
+            if (Warnings.Add(k)) Logs.Add("[WARNONCE] " + k + ": " + m);
+        }
         public static void Flush() { }
     }
 

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$RepoRoot, [string]$ModApi, [string]$ManagedReferences)
+param([string]$RepoRoot, [string]$ModApi, [string]$ManagedReferences, [switch]$SourceOnly)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
@@ -28,6 +28,7 @@ Add-Type -TypeDefinition $source -Language CSharp
 $testRoot = Join-Path $RepoRoot ('.persistence-contracts-' + [guid]::NewGuid().ToString('N'))
 try {
     [ModPersistenceContracts]::Run($testRoot)
+    if ($SourceOnly) { exit 0 }
     New-Item -ItemType Directory -Path $testRoot -Force | Out-Null
     $testApi = Join-Path $testRoot 'ModAPI.dll'
     Copy-Item -LiteralPath $ModApi -Destination $testApi

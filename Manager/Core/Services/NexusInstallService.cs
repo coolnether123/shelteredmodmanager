@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Collections.Generic;
 using System.Net;
 using System.Reflection;
@@ -18,6 +19,28 @@ namespace Manager.Core.Services
         public bool ReplacedExistingMod { get { return BackupPath != null; } }
         public string DownloadedArchivePath { get; set; }
         public string VerificationSummary { get; set; }
+        internal string InstalledModId { get; set; }
+        internal string InstalledName { get; set; }
+        internal List<NexusInstallResult> BundleInstalls { get; set; }
+        internal List<string> BundleWarnings { get; set; }
+        internal bool InstalledNexusTarget { get; set; }
+    }
+
+    internal sealed class ArchiveMod
+    {
+        internal string Root;
+        internal string Id;
+        internal ModTypes.ModAboutInfo About;
+        internal string Name { get { return string.IsNullOrEmpty((About.name ?? string.Empty).Trim()) ? "Unnamed mod" : About.name; } }
+        internal string Version { get { return string.IsNullOrEmpty((About.version ?? string.Empty).Trim()) ? "Version unknown" : About.version; } }
+        internal string Author
+        {
+            get
+            {
+                string[] authors = (About.authors ?? new string[0]).Where(author => !string.IsNullOrEmpty((author ?? string.Empty).Trim())).ToArray();
+                return authors.Length == 0 ? "Unknown author" : string.Join(", ", authors);
+            }
+        }
     }
 
     public class NexusInstallTargetContext
@@ -135,7 +158,9 @@ namespace Manager.Core.Services
             NexusRemoteModFile file,
             NexusInstallTargetContext targetContext,
             out string errorMessage,
-            out bool fileRejected)
+            out bool fileRejected,
+            Func<IList<ArchiveMod>, IList<string>, IList<ArchiveMod>> selectArchiveMods = null,
+            Func<string, string, bool> confirmReplace = null)
         {
             errorMessage = null;
             fileRejected = false;
@@ -216,25 +241,74 @@ namespace Manager.Core.Services
                 return null;
             }
 
-            string sourceModRoot = FindModRoot(extractPath);
-            if (string.IsNullOrEmpty(sourceModRoot) || !Directory.Exists(sourceModRoot))
+            string isolated = extractPath + "_isolated";
+            try
             {
-                TryDeleteDirectory(extractPath);
-                TryDeleteFile(archivePath);
-                errorMessage = "Downloaded archive did not contain a recognizable mod folder.";
+                List<ArchiveMod> choices;
+                bool bundle;
+                if (!TrySelectArchiveMods(extractPath, isolated, selectArchiveMods, out choices, out bundle, out errorMessage))
+                    return null;
+
+                if (!bundle)
+                    return InstallNexusPackage(choices[0], extractPath, modsPath, mod, file, targetContext, migration,
+                        out errorMessage, out fileRejected);
+
+                var matched = choices.Where(choice => MatchesNexusTarget(choice, mod, targetContext, migration)).ToArray();
+                if (matched.Length > 1)
+                {
+                    errorMessage = "Several packages claim this Nexus listing. Install individual ZIP files instead.";
+                    return null;
+                }
+
+                var installed = new List<NexusInstallResult>();
+                var warnings = new List<string>();
+                foreach (ArchiveMod choice in choices)
+                {
+                    string error;
+                    bool rejected;
+                    NexusInstallResult result = matched.Length == 1 && choice == matched[0]
+                        ? InstallNexusPackage(choice, choice.Root, modsPath, mod, file, targetContext, migration, out error, out rejected)
+                        : InstallLocalRoot(choice, modsPath, choice.Id, confirmReplace, out error);
+                    RecordBundleInstall(choice, result, error, installed, warnings);
+                }
+
+                return SummarizeBundle(installed, warnings, out errorMessage);
+            }
+            catch (Exception ex)
+            {
+                errorMessage = "Install failed: " + ex.Message;
                 return null;
             }
-
-            global::Manager.ModTypes.ModAboutInfo sourceAbout;
-            string sourceModId;
-            if (!ModPackageSafety.TryReadRequiredAbout(sourceModRoot, out sourceAbout, out sourceModId, out errorMessage))
+            finally
             {
+                TryDeleteDirectory(isolated);
                 TryDeleteDirectory(extractPath);
                 TryDeleteFile(archivePath);
-                errorMessage = "Downloaded archive is not a valid SMM mod package: " + errorMessage;
-                return null;
             }
+        }
 
+        private static bool MatchesNexusTarget(ArchiveMod choice, NexusRemoteMod mod, NexusInstallTargetContext targetContext,
+            NexusMigrationRegistry.Entry migration)
+        {
+            if (migration != null)
+                return migration.MatchesPackageId(choice.Id);
+            if (targetContext != null && targetContext.HasExpectedLocalMod)
+                return string.Equals(targetContext.ExpectedLocalModId, choice.Id, StringComparison.OrdinalIgnoreCase);
+
+            var reference = new NexusReferenceResolver().Resolve(ModItem.FromAbout(choice.About, choice.Root, null), mod.GameDomain);
+            return reference != null && reference.ModId == mod.ModId &&
+                string.Equals(reference.GameDomain, mod.GameDomain, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private NexusInstallResult InstallNexusPackage(ArchiveMod choice, string extractPath, string modsPath,
+            NexusRemoteMod mod, NexusRemoteModFile file, NexusInstallTargetContext targetContext, NexusMigrationRegistry.Entry migration,
+            out string errorMessage, out bool fileRejected)
+        {
+            errorMessage = null;
+            fileRejected = false;
+            string sourceModRoot = choice.Root;
+            var sourceAbout = choice.About;
+            string sourceModId = choice.Id;
             string targetFolderName = ResolveInstallFolderName(sourceModRoot, extractPath, sourceAbout, mod);
             string targetPath = ResolveTargetPath(modsPath, targetContext, targetFolderName);
             string backupPath = null;
@@ -277,7 +351,7 @@ namespace Manager.Core.Services
 
                 // Stage and verify the complete replacement on the same volume
                 // before moving the player's installed package.
-                attempt = CreateSwapAttempt(modsPath, attemptId);
+                attempt = CreateSwapAttempt(modsPath, Guid.NewGuid().ToString("N"));
                 string stagedPath = Path.Combine(attempt, "payload");
                 CopyDirectoryRecursive(sourceModRoot, stagedPath);
                 PreserveRuntimeFiles(hadInstalledMod ? targetPath : null, stagedPath, migrating);
@@ -304,11 +378,12 @@ namespace Manager.Core.Services
                 if (!preserveJournal)
                     TryDeleteDirectory(attempt);
                 Monitor.Exit(InstallSwapLock);
-                TryDeleteDirectory(extractPath);
-                TryDeleteFile(archivePath);
             }
 
             var result = new NexusInstallResult();
+            result.InstalledModId = sourceModId;
+            result.InstalledName = choice.Name;
+            result.InstalledNexusTarget = true;
             result.InstalledPath = targetPath;
             result.BackupPath = backupPath;
             result.DownloadedArchivePath = string.Empty;
@@ -467,6 +542,19 @@ namespace Manager.Core.Services
         {
             installedModId = null;
             errorMessage = null;
+            var result = InstallLocalPackage(packagePath, modsPath, confirmReplace, null, out errorMessage);
+            installedModId = result == null ? null : result.InstalledModId;
+            return result;
+        }
+
+        internal NexusInstallResult InstallLocalPackage(
+            string packagePath,
+            string modsPath,
+            Func<string, string, bool> confirmReplace,
+            Func<IList<ArchiveMod>, IList<string>, IList<ArchiveMod>> selectArchiveMods,
+            out string errorMessage)
+        {
+            errorMessage = null;
             if (string.IsNullOrEmpty(modsPath) || !Directory.Exists(modsPath))
             {
                 errorMessage = "The mods folder is not set. Choose the game in Game setup first.";
@@ -488,6 +576,7 @@ namespace Manager.Core.Services
             }
 
             string extractPath = null;
+            string isolated = null;
             string sourceRoot = packagePath;
             try
             {
@@ -507,21 +596,52 @@ namespace Manager.Core.Services
                     sourceRoot = extractPath;
                 }
 
-                string modRoot = FindModRoot(sourceRoot);
-                if (string.IsNullOrEmpty(modRoot) || !Directory.Exists(modRoot))
-                {
-                    errorMessage = "This doesn't look like a Sheltered mod: no About/About.json was found inside.";
+                isolated = Path.Combine(Path.Combine(GetManagerBinPath(), "_smm_temp"), "extract_isolated_" + Guid.NewGuid().ToString("N"));
+                List<ArchiveMod> choices;
+                bool bundle;
+                if (!TrySelectArchiveMods(sourceRoot, isolated, selectArchiveMods, out choices, out bundle, out errorMessage))
                     return null;
+
+                if (!bundle)
+                {
+                    ArchiveMod choice = choices[0];
+                    string folder = IsSameDirectory(choice.Root, sourceRoot) && !isFolder
+                        ? FirstNonEmpty(choice.About.id, choice.About.name, "Mod")
+                        : Path.GetFileName(choice.Root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                    return InstallLocalRoot(choice, modsPath, folder, confirmReplace, out errorMessage);
                 }
 
-                global::Manager.ModTypes.ModAboutInfo about;
-                string modId;
-                if (!ModPackageSafety.TryReadRequiredAbout(modRoot, out about, out modId, out errorMessage))
+                var installed = new List<NexusInstallResult>();
+                var warnings = new List<string>();
+                foreach (ArchiveMod choice in choices)
                 {
-                    errorMessage = "This isn't a valid SMM mod: " + errorMessage;
-                    return null;
+                    string error;
+                    NexusInstallResult result = InstallLocalRoot(choice, modsPath, choice.Id, confirmReplace, out error);
+                    RecordBundleInstall(choice, result, error, installed, warnings);
                 }
+                return SummarizeBundle(installed, warnings, out errorMessage);
+            }
+            catch (Exception ex)
+            {
+                errorMessage = "Install failed: " + ex.Message;
+                return null;
+            }
+            finally
+            {
+                TryDeleteDirectory(isolated);
+                TryDeleteDirectory(extractPath);
+            }
+        }
 
+        private NexusInstallResult InstallLocalRoot(ArchiveMod choice, string modsPath, string folderNameHint,
+            Func<string, string, bool> confirmReplace, out string errorMessage)
+        {
+            errorMessage = null;
+            string modRoot = choice.Root;
+            var about = choice.About;
+            string modId = choice.Id;
+            try
+            {
                 RecoverPendingLocalInstalls(modsPath);
                 string existingPath = FindInstalledModFolder(modsPath, modId);
                 NexusInstallTargetContext targetContext = null;
@@ -558,9 +678,7 @@ namespace Manager.Core.Services
                 string replacedId = targetContext != null &&
                     !string.Equals(targetContext.ExpectedLocalModId, modId, StringComparison.OrdinalIgnoreCase)
                     ? targetContext.ExpectedLocalModId : null;
-                string folderName = SanitizeFolderName(IsSameDirectory(modRoot, sourceRoot) && !isFolder
-                    ? FirstNonEmpty(about.id, about.name, "Mod")
-                    : Path.GetFileName(modRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)));
+                string folderName = SanitizeFolderName(folderNameHint);
                 if (string.IsNullOrEmpty(folderName))
                     folderName = SanitizeFolderName(about.id);
                 string targetPath = ResolveTargetPath(modsPath, targetContext, folderName);
@@ -589,8 +707,9 @@ namespace Manager.Core.Services
                         return null;
                     PruneModBackups(backupPath, modId);
                 }
-                installedModId = modId;
                 var result = new NexusInstallResult();
+                result.InstalledModId = modId;
+                result.InstalledName = choice.Name;
                 result.InstalledPath = targetPath;
                 result.BackupPath = backupPath;
                 result.DownloadedArchivePath = string.Empty;
@@ -602,10 +721,40 @@ namespace Manager.Core.Services
                 errorMessage = "Install failed: " + ex.Message;
                 return null;
             }
-            finally
+        }
+
+        private static void RecordBundleInstall(ArchiveMod choice, NexusInstallResult result, string error,
+            List<NexusInstallResult> installed, List<string> warnings)
+        {
+            if (result != null)
+                installed.Add(result);
+            else if (!string.IsNullOrEmpty(error))
+                warnings.Add(choice.Name + ": " + error);
+        }
+
+        private static NexusInstallResult SummarizeBundle(List<NexusInstallResult> installed, List<string> warnings, out string error)
+        {
+            error = null;
+            if (installed.Count == 0)
             {
-                TryDeleteDirectory(extractPath);
+                if (warnings.Count > 0)
+                    error = string.Join(Environment.NewLine, warnings.ToArray());
+                return null;
             }
+
+            NexusInstallResult first = installed.FirstOrDefault(result => result.InstalledNexusTarget) ?? installed[0];
+            return new NexusInstallResult
+            {
+                InstalledPath = first.InstalledPath,
+                BackupPath = first.BackupPath,
+                DownloadedArchivePath = first.DownloadedArchivePath,
+                VerificationSummary = first.VerificationSummary,
+                InstalledModId = first.InstalledModId,
+                InstalledName = first.InstalledName,
+                InstalledNexusTarget = first.InstalledNexusTarget,
+                BundleInstalls = installed,
+                BundleWarnings = warnings
+            };
         }
 
         private static string CreateSwapAttempt(string modsPath, string attemptId)
@@ -1106,53 +1255,88 @@ namespace Manager.Core.Services
             return binDir;
         }
 
-        private static string FindModRoot(string extractPath)
+        private static bool TrySelectArchiveMods(string source, string isolated,
+            Func<IList<ArchiveMod>, IList<string>, IList<ArchiveMod>> selectArchiveMods,
+            out List<ArchiveMod> selected, out bool bundle, out string error)
         {
-            if (string.IsNullOrEmpty(extractPath) || !Directory.Exists(extractPath))
-                return null;
-
-            if (File.Exists(Path.Combine(Path.Combine(extractPath, "About"), "About.json")))
-                return extractPath;
-
-            string[] aboutFiles = new string[0];
-            try
+            selected = new List<ArchiveMod>();
+            bundle = false;
+            error = null;
+            var roots = new List<ArchiveMod>();
+            foreach (string file in Directory.GetFiles(source, "About.json", SearchOption.AllDirectories))
             {
-                aboutFiles = Directory.GetFiles(extractPath, "About.json", SearchOption.AllDirectories);
-            }
-            catch { }
-
-            string best = null;
-            int bestDepth = int.MaxValue;
-
-            // Shallowest mod wins; among equally shallow ones the first by path,
-            // so the same archive always installs the same folder.
-            Array.Sort(aboutFiles, StringComparer.OrdinalIgnoreCase);
-            foreach (var about in aboutFiles)
-            {
-                string aboutDir = Path.GetDirectoryName(about);
-                if (string.IsNullOrEmpty(aboutDir)) continue;
-                if (!string.Equals(Path.GetFileName(aboutDir), "About", StringComparison.OrdinalIgnoreCase)) continue;
-
-                var parent = Directory.GetParent(aboutDir);
-                if (parent == null) continue;
-
-                string candidate = parent.FullName;
-                int depth = candidate.Split(Path.DirectorySeparatorChar).Length;
-                if (depth < bestDepth)
+                string aboutDir = Path.GetDirectoryName(file);
+                if (!string.Equals(Path.GetFileName(aboutDir), "About", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string root = Path.GetDirectoryName(aboutDir);
+                ModTypes.ModAboutInfo about;
+                string id;
+                if (!ModPackageSafety.TryReadRequiredAbout(root, out about, out id, out error))
                 {
-                    best = candidate;
-                    bestDepth = depth;
+                    error = "A mod in this package has invalid About.json. " + error;
+                    return false;
                 }
+                roots.Add(new ArchiveMod { Root = root, Id = id, About = about });
             }
 
-            if (!string.IsNullOrEmpty(best))
-                return best;
+            if (roots.Count == 0)
+            {
+                error = "No About/About.json mod package was found.";
+                return false;
+            }
+            if (roots.Count == 1)
+            {
+                selected.Add(roots[0]);
+                return true;
+            }
 
-            var topDirectories = Directory.GetDirectories(extractPath);
-            if (topDirectories.Length == 1)
-                return topDirectories[0];
+            bundle = true;
+            var choices = new List<ArchiveMod>();
+            var duplicateChoices = new List<string>();
+            foreach (var group in roots.GroupBy(root => root.Id, StringComparer.OrdinalIgnoreCase))
+            {
+                var versions = group.ToList();
+                ArchiveMod best = versions[0];
+                if (versions.Count > 1)
+                {
+                    if (versions.Any(candidate => !System.Text.RegularExpressions.Regex.IsMatch(
+                        NexusVersionComparer.Normalize(candidate.About.version), @"^\d+(?:\.\d+)*(?:[-+][a-zA-Z0-9.-]+)?$")))
+                    {
+                        error = "The versions of " + best.Name + " can't be compared. Install a single copy.";
+                        return false;
+                    }
+                    versions.Sort((left, right) => NexusVersionComparer.CompareVersions(right.Version, left.Version));
+                    best = versions[0];
+                    if (NexusVersionComparer.CompareVersions(best.Version, versions[1].Version) == 0)
+                    {
+                        error = "Several copies of " + best.Name + " claim version " + best.Version + ". Install a single copy.";
+                        return false;
+                    }
+                    duplicateChoices.Add(best.Name + ": version " + best.Version + " is the newest copy.");
+                }
+                choices.Add(best);
+            }
 
-            return null;
+            if (selectArchiveMods == null)
+            {
+                error = "This archive contains several packages. Open it in Mod Manager to choose which mods to install.";
+                return false;
+            }
+
+            choices.Sort((left, right) => StringComparer.CurrentCultureIgnoreCase.Compare(left.Name, right.Name));
+            var chosen = selectArchiveMods(choices.AsReadOnly(), duplicateChoices.AsReadOnly());
+            if (chosen == null || chosen.Count == 0)
+                return false;
+
+            var excluded = new HashSet<string>(roots.Select(root => root.Root), StringComparer.OrdinalIgnoreCase);
+            foreach (ArchiveMod choice in choices.Where(chosen.Contains))
+            {
+                // Isolate each package before it enters the usual staging and verification path.
+                string payload = Path.Combine(isolated, selected.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                CopyDirectoryRecursive(choice.Root, payload, excluded);
+                selected.Add(new ArchiveMod { Root = payload, Id = choice.Id, About = choice.About });
+            }
+            return selected.Count > 0;
         }
 
         private static void WriteNexusMetadata(string installedModPath, string gameDomain, int modId)
@@ -1258,7 +1442,7 @@ namespace Manager.Core.Services
             }
         }
 
-        private static void CopyDirectoryRecursive(string sourcePath, string destinationPath)
+        private static void CopyDirectoryRecursive(string sourcePath, string destinationPath, HashSet<string> excludedRoots = null)
         {
             if (!Directory.Exists(destinationPath))
                 Directory.CreateDirectory(destinationPath);
@@ -1272,9 +1456,11 @@ namespace Manager.Core.Services
 
             foreach (var directory in Directory.GetDirectories(sourcePath))
             {
+                if (excludedRoots != null && excludedRoots.Contains(directory))
+                    continue;
                 string name = Path.GetFileName(directory);
                 string target = Path.Combine(destinationPath, name);
-                CopyDirectoryRecursive(directory, target);
+                CopyDirectoryRecursive(directory, target, excludedRoots);
             }
         }
 

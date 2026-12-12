@@ -23,6 +23,54 @@ namespace ModAPI.Persistence
         private string _preparedLoadKey;
         private bool _afterLoadCallbacksApplied;
         private bool _reportedNoActiveLoadContext;
+        private bool _preserveUnregisteredData;
+
+        internal sealed class RegistrationBatch : IDisposable
+        {
+            private SaveSystemImpl _owner;
+            private readonly Dictionary<string, object> _data;
+            private readonly Dictionary<string, string> _defaults;
+            private readonly Dictionary<string, Delegate> _migrations;
+
+            internal RegistrationBatch(SaveSystemImpl owner)
+            {
+                _owner = owner;
+                _data = new Dictionary<string, object>(owner._registeredData);
+                _defaults = new Dictionary<string, string>(owner._registeredDefaults);
+                _migrations = new Dictionary<string, Delegate>(owner._migrationCallbacks);
+            }
+
+            internal void Commit()
+            {
+                _owner = null;
+            }
+
+            public void Dispose()
+            {
+                if (_owner == null)
+                    return;
+                Restore(_owner._registeredData, _data);
+                Restore(_owner._registeredDefaults, _defaults);
+                Restore(_owner._migrationCallbacks, _migrations);
+                _owner._preserveUnregisteredData = true;
+                _owner._shutdownCache = null;
+                MMLog.WarnOnce("save-registration-startup:" + _owner._modId, "[SaveSystem] " + _owner._modId
+                    + " failed during startup. Its previous save data is kept. Check the plugin startup error.");
+                _owner = null;
+            }
+
+            private static void Restore<T>(Dictionary<string, T> current, Dictionary<string, T> previous)
+            {
+                current.Clear();
+                foreach (var entry in previous)
+                    current.Add(entry.Key, entry.Value);
+            }
+        }
+
+        internal RegistrationBatch BeginRegistration()
+        {
+            return new RegistrationBatch(this);
+        }
 
         internal static SaveSystemImpl GetForMod(string modId)
         {
@@ -81,11 +129,18 @@ namespace ModAPI.Persistence
 
         public void RegisterModData<T>(string key, T data, Action<T> migrationCallback = null) where T : class
         {
-            if (string.IsNullOrEmpty(key)) return;
+            if (string.IsNullOrEmpty(key) || key.Trim().Length == 0 || data == null)
+            {
+                MMLog.WarnOnce("invalid-save-registration:" + _modId, "[SaveSystem] " + _modId
+                    + " called RegisterModData without a key or data object. Pass a non-empty key and a non-null object.");
+                return;
+            }
 
             _registeredData[key] = data;
             CaptureRegisteredDefault(key, data);
             if (migrationCallback != null) _migrationCallbacks[key] = migrationCallback;
+            else _migrationCallbacks.Remove(key);
+            _shutdownCache = null;
         }
 
         public static void PrecalculateShutdownData()
@@ -99,6 +154,9 @@ namespace ModAPI.Persistence
 
         private void Precalculate()
         {
+            if (_registeredData.Count == 0)
+                return;
+
             string serialized;
             HashSet<string> failedKeys;
             if (!TrySerializeRegisteredData("shutdown-buffer", out serialized, out failedKeys))
@@ -126,6 +184,9 @@ namespace ModAPI.Persistence
 
         private void HandleBeforeSave(object gameData)
         {
+            if (_registeredData.Count == 0)
+                return;
+
             IModSaveContext saveContext = SaveRuntimeAdapters.GetCurrentSaveContext();
             string rootPath = saveContext != null ? saveContext.SlotPath : GetCurrentSlotPath();
             if (string.IsNullOrEmpty(rootPath))
@@ -173,7 +234,7 @@ namespace ModAPI.Persistence
                     return;
 
                 MMLog.WriteDebug("[SaveSystem] Writing " + jsonToWrite.Length + " bytes to " + modFilePath);
-                _store.Write(rootPath, jsonToWrite);
+                _store.Write(rootPath, jsonToWrite, _preserveUnregisteredData);
                 ReportSuccessfulSaveDiagnostics(callbackFailures, preparedKeys, usedShutdownBuffer);
             }
             catch (Exception ex)

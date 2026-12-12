@@ -2513,6 +2513,8 @@ namespace Manager
                 changes.Add("SaveBackupRetention");
             if (previous.AutoLoadSaveSlot != current.AutoLoadSaveSlot)
                 changes.Add("AutoLoadSaveSlot");
+            if (!string.Equals(previous.AutoLoadSaveIdentity, current.AutoLoadSaveIdentity, StringComparison.Ordinal))
+                changes.Add("AutoLoadSaveIdentity");
             if (previous.EnableNexusIntegration != current.EnableNexusIntegration)
                 changes.Add("EnableNexusIntegration");
             if (previous.EnableExperimentalPublishTab != current.EnableExperimentalPublishTab)

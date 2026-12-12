@@ -6,13 +6,13 @@ namespace Manager.Core.Services
 {
     internal static class AtomicFile
     {
-        internal static void WriteAllText(string path, string text)
+        internal static void WriteAllText(string path, string text, bool allowReplace = true)
         {
             string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
                 File.WriteAllText(temporary, text, new UTF8Encoding(false));
-                if (File.Exists(path)) File.Replace(temporary, path, null);
+                if (allowReplace && File.Exists(path)) File.Replace(temporary, path, null);
                 else File.Move(temporary, path);
             }
             finally

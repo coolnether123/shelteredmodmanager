@@ -902,29 +902,33 @@ namespace ModAPI.Core
                     pluginRoot.transform.SetParent(_loaderRoot.transform, false);
 
                     var ctx = BuildContextFor(type, pluginRoot);
-                    MMLog.WriteDebug("Initializing plugin: " + type.FullName);
-                    MeasureStartupPhase("Plugin " + type.FullName + " Initialize", delegate { plugin.Initialize(ctx); });
-
-                    var settingsProvider = plugin as ISettingsProvider;
-                    if (entry != null && entry.SettingsProvider == null && settingsProvider != null)
+                    using (var registration = ((SaveSystemImpl)ctx.SaveSystem).BeginRegistration())
                     {
-                        RegisterSettingsProvider(entry, ctx, settingsProvider, "ISettingsProvider");
-                        if (entry.SettingsProvider is ISettingsProvider2 && !(plugin is ModManagerBase))
-                            SettingsProviderLifecycle.BindProviderSaveOnBeforeSave(ctx, GetFrameworkEvents(ctx), "[PluginManager]");
-                    }
-                    else if (entry != null && entry.SettingsProvider != null)
-                    {
-                        bool providerWasRegisteredByThisPlugin = object.ReferenceEquals(ctx.Settings, entry.SettingsProvider);
-                        SettingsProviderRegistration.SetContextSettings(ctx, entry.SettingsProvider);
-                        if (providerWasRegisteredByThisPlugin && entry.SettingsProvider is ISettingsProvider2 && !(plugin is ModManagerBase))
-                            SettingsProviderLifecycle.BindProviderSaveOnBeforeSave(ctx, GetFrameworkEvents(ctx), "[PluginManager]");
-                    }
+                        MMLog.WriteDebug("Initializing plugin: " + type.FullName);
+                        MeasureStartupPhase("Plugin " + type.FullName + " Initialize", delegate { plugin.Initialize(ctx); });
 
-                    if (entry != null && entry.SettingsProvider == null)
-                        TryRegisterDiscoveredSettingsProvider(entry, ctx, plugin);
+                        var settingsProvider = plugin as ISettingsProvider;
+                        if (entry != null && entry.SettingsProvider == null && settingsProvider != null)
+                        {
+                            RegisterSettingsProvider(entry, ctx, settingsProvider, "ISettingsProvider");
+                            if (entry.SettingsProvider is ISettingsProvider2 && !(plugin is ModManagerBase))
+                                SettingsProviderLifecycle.BindProviderSaveOnBeforeSave(ctx, GetFrameworkEvents(ctx), "[PluginManager]");
+                        }
+                        else if (entry != null && entry.SettingsProvider != null)
+                        {
+                            bool providerWasRegisteredByThisPlugin = object.ReferenceEquals(ctx.Settings, entry.SettingsProvider);
+                            SettingsProviderRegistration.SetContextSettings(ctx, entry.SettingsProvider);
+                            if (providerWasRegisteredByThisPlugin && entry.SettingsProvider is ISettingsProvider2 && !(plugin is ModManagerBase))
+                                SettingsProviderLifecycle.BindProviderSaveOnBeforeSave(ctx, GetFrameworkEvents(ctx), "[PluginManager]");
+                        }
 
-                    MMLog.WriteDebug("Starting plugin: " + type.FullName);
-                    MeasureStartupPhase("Plugin " + type.FullName + " Start", delegate { plugin.Start(ctx); });
+                        if (entry != null && entry.SettingsProvider == null)
+                            TryRegisterDiscoveredSettingsProvider(entry, ctx, plugin);
+
+                        MMLog.WriteDebug("Starting plugin: " + type.FullName);
+                        MeasureStartupPhase("Plugin " + type.FullName + " Start", delegate { plugin.Start(ctx); });
+                        registration.Commit();
+                    }
                     _plugins.Add(plugin);
                     var u = plugin as IModUpdate; if (u != null) _updates.Add(u);
                     var s = plugin as IModShutdown; if (s != null) _shutdown.Add(s);

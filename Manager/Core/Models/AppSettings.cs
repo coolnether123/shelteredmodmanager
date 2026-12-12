@@ -189,6 +189,8 @@ namespace Manager.Core.Models
             set { _autoLoadSaveSlot = value; }
         }
 
+        public string AutoLoadSaveIdentity { get; set; }
+
         public int WindowX
         {
             get { return _windowX; }

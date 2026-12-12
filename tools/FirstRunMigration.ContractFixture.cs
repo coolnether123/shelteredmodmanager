@@ -21,7 +21,7 @@ public static class FirstRunMigrationFixture
         {
             DetectFlatInstall, ImportWrapper, KeepCurrentOnConflict, UseOldOnConflict,
             BackUpWithoutBackupsFolder, BackUpWithoutSmmParent, RejectBackupJunction,
-            RetryInterruptedSnapshot, RefuseCorruptBackup, BlockSaveWithoutBackup, RestoreOriginalFiles
+            RetryInterruptedSnapshot, RefuseCorruptBackup, BlockSaveWithoutBackup, RestoreOriginalFiles, KeepWholeFamilies, ClearNewDataForRestoredSlots
         };
 
         int failed = 0;
@@ -252,6 +252,55 @@ public static class FirstRunMigrationFixture
         Require(Read(game, "saves/new.dat") == "new slot", "Restore should keep unmatched saves.");
         string beforeRestore = Directory.GetDirectories(Path.Combine(game, "SMM/Backups"), "before-restore-*").Single();
         Require(Read(beforeRestore, "saves/slot.dat") == "2.0 progress", "Keep the current save in a separate backup.");
+    }
+
+    private static void KeepWholeFamilies()
+    {
+        string game = Game("family-conflict");
+        string old = MakeConflict(game);
+        const string saves = "mods/ModAPI/Saves/Standard/";
+        Write(game, saves + "Slot_4/SaveData.xml", "<current/>");
+        Write(game, saves + "Slot_4/mods/current/data.json", "current");
+        Write(old, saves + "Slot_4/SaveData.xml", "<old/>");
+        Write(old, saves + "Slot_4/mod_old_data.json", "old");
+        Write(old, saves + "Slot_5/SaveData.xml", "<other/>");
+        var migration = Migration(game);
+        Require(migration.Import(old, () => MigrationChoice.KeepCurrent), "Import should succeed.");
+        Require(Read(game, saves + "Slot_4/SaveData.xml") == "<current/>", "Keep the current family.");
+        Require(Read(game, saves + "Slot_4/mods/current/data.json") == "current", "Keep its mod state.");
+        Require(!File.Exists(Path.Combine(game, saves + "Slot_4/mod_old_data.json")), "Do not mix families.");
+        Require(Read(game, saves + "Slot_5/SaveData.xml") == "<other/>", "Keep the old unoccupied slot number.");
+        Require(Read(game, saves + "Slot_6/SaveData.xml") == "<old/>", "Move the entire conflicting family.");
+        Require(Read(game, saves + "Slot_6/mod_old_data.json") == "old", "Move its mod state with it.");
+
+        string state = Path.Combine(game, "SMM/Backups/import-" + Path.GetFileName(old), "state.txt");
+        File.WriteAllText(state, "keep-current");
+        Require(migration.Import(old, UnexpectedPrompt), "Retry the interrupted import.");
+        Require(!Directory.Exists(Path.Combine(game, saves + "Slot_7")), "A retry must not duplicate the family.");
+    }
+
+    private static void ClearNewDataForRestoredSlots()
+    {
+        string game = Game("restore-nested");
+        const string restored = "mods/ModAPI/Saves/Standard/Slot_4/";
+        const string untouched = "mods/ModAPI/Saves/Standard/Slot_5/";
+        const string nested = "mods/Example/data.json";
+        Write(game, restored + "SaveData.xml", "<before/>");
+        Write(game, restored + "mod_Example_data.json", "before");
+        var backup = new PreUpgradeSaveBackup(game);
+        backup.Ensure();
+        Write(game, restored + "SaveData.xml", "<after/>");
+        Write(game, restored + nested, "after");
+        Write(game, restored + "mods/Example/keep.txt", "unrelated");
+        Write(game, untouched + nested, "different slot");
+        backup.Restore();
+        Require(Read(game, restored + "SaveData.xml") == "<before/>", "Restore the original game state.");
+        Require(Read(game, restored + "mod_Example_data.json") == "before", "Restore the original mod state.");
+        Require(!File.Exists(Path.Combine(game, restored + nested)), "Remove the shadowing 2.0 file.");
+        Require(Read(game, restored + "mods/Example/keep.txt") == "unrelated", "Keep unrelated files.");
+        Require(Read(game, untouched + nested) == "different slot", "Keep slots outside the backup.");
+        string safety = Directory.GetDirectories(Path.Combine(game, "SMM/Backups"), "before-restore-*").Single();
+        Require(Read(safety, restored + nested) == "after", "Keep the removed 2.0 file in the safety backup.");
     }
 
     private static string MakeConflict(string game)

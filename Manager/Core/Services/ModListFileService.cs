@@ -84,12 +84,17 @@ namespace Manager.Core.Services
 
         public void Save(string path, ModListFile list)
         {
+            Save(path, list, true);
+        }
+
+        private static void Save(string path, ModListFile list, bool allowReplace)
+        {
             // Stable member order, so saving the same list always writes the same file.
             string json = StableJson.Serialize(new JavaScriptSerializer(), list);
             string directory = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
                 Directory.CreateDirectory(directory);
-            AtomicFile.WriteAllText(path, json);
+            AtomicFile.WriteAllText(path, json, allowReplace);
         }
 
         public bool TryLoad(string path, out ModListFile list, out string error)
@@ -197,6 +202,41 @@ namespace Manager.Core.Services
         public void SaveProfile(string modsPath, string name, IEnumerable<ModItem> activeMods)
         {
             Save(ProfilePath(modsPath, name), Build(name, activeMods));
+        }
+
+        internal void SaveProfile(string modsPath, string name, IEnumerable<ModItem> activeMods, bool allowReplace)
+        {
+            Save(ProfilePath(modsPath, name), Build(name, activeMods), allowReplace);
+        }
+
+        internal void SaveProfileKeepingMissing(string modsPath, string name, IEnumerable<ModItem> orderedMods,
+            IEnumerable<ModItem> installedMods)
+        {
+            ModListFile previous;
+            string error;
+            if (!TryLoadProfile(modsPath, name, out previous, out error))
+                throw new InvalidDataException(error);
+
+            ModListFile current = Build(name, orderedMods);
+            var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (ModItem mod in installedMods)
+                installed.Add(mod.Id);
+
+            var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (ModListEntry entry in previous.mods)
+                if (!installed.Contains(entry.id))
+                    missing.Add(entry.id);
+
+            var entries = new List<ModListEntry>();
+            foreach (ModListEntry entry in current.mods)
+                if (!missing.Contains(entry.id))
+                    entries.Add(entry);
+            for (int i = 0; i < previous.mods.Length; i++)
+                if (missing.Contains(previous.mods[i].id))
+                    entries.Insert(Math.Min(i, entries.Count), previous.mods[i]);
+
+            current.mods = entries.ToArray();
+            Save(ProfilePath(modsPath, name), current);
         }
 
         public void DeleteProfile(string modsPath, string name)

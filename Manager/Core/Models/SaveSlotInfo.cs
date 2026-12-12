@@ -4,6 +4,7 @@ namespace Manager.Core.Models
 {
     public class SaveSlotInfo
     {
+        internal string AutoLoadIdentity { get; set; }
         public int AbsoluteSlot { get; set; }
         public string FamilyName { get; set; }
         public int DaysSurvived { get; set; }

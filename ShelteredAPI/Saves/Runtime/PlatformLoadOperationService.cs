@@ -1,3 +1,4 @@
+using Smm.Saves;
 using System;
 using System.IO;
 using System.Text;
@@ -9,6 +10,8 @@ namespace ShelteredAPI.Saves.Runtime
     {
         private readonly PlatformSave_Base _inner;
         private string _customLoadedXml;
+        private byte[] _verifiedVanillaData;
+        private bool _rejectedAutoLoad;
 
         internal PlatformLoadOperationService(PlatformSave_Base inner)
         {
@@ -18,10 +21,14 @@ namespace ShelteredAPI.Saves.Runtime
         internal bool Load(SaveManager.SaveType type)
         {
             _customLoadedXml = null;
+            _verifiedVanillaData = null;
+            _rejectedAutoLoad = false;
             SaveRuntimeState.Target nextLoadTarget;
             if (SaveRuntimeState.TryGetPendingLoad(type, out nextLoadTarget) && nextLoadTarget != null)
             {
-                return LoadCustomTarget(type, nextLoadTarget);
+                return nextLoadTarget.SaveId == null && nextLoadTarget.ExpectedSaveIdentity != null
+                    ? LoadVerifiedVanillaTarget(type, nextLoadTarget.ExpectedSaveIdentity)
+                    : LoadCustomTarget(type, nextLoadTarget);
             }
 
             if (SaveRuntimeState.HasActiveCustomSessionFor(type))
@@ -42,6 +49,17 @@ namespace ShelteredAPI.Saves.Runtime
 
         internal bool GetLoadedData(out byte[] data)
         {
+            if (_rejectedAutoLoad)
+            {
+                data = null;
+                return false;
+            }
+            if (_verifiedVanillaData != null)
+            {
+                data = _verifiedVanillaData;
+                return true;
+            }
+
             if (!string.IsNullOrEmpty(_customLoadedXml))
             {
                 data = Encoding.UTF8.GetBytes(_customLoadedXml);
@@ -62,6 +80,7 @@ namespace ShelteredAPI.Saves.Runtime
                 if (entry == null)
                 {
                     MMLog.WriteWarning(string.Format("[PlatformLoad] Pending custom target missing: scenario={0}, saveId={1}. Clearing redirect for {2}.", scenarioId, saveId, type));
+                    if (target.ExpectedSaveIdentity != null) return RejectAutoLoad(type);
                     ClearFailedCustomLoad(type);
                     return false;
                 }
@@ -70,11 +89,23 @@ namespace ShelteredAPI.Saves.Runtime
                 if (!File.Exists(path))
                 {
                     MMLog.WriteWarning(string.Format("[PlatformLoad] Pending custom save file missing: {0}. Clearing redirect for {1}.", path, type));
+                    if (target.ExpectedSaveIdentity != null) return RejectAutoLoad(type);
                     ClearFailedCustomLoad(type);
                     return false;
                 }
 
-                _customLoadedXml = File.ReadAllText(path);
+                if (target.ExpectedSaveIdentity == null)
+                {
+                    _customLoadedXml = File.ReadAllText(path);
+                }
+                else
+                {
+                    byte[] bytes = File.ReadAllBytes(path);
+                    if (!MatchesIdentity(bytes, target.ExpectedSaveIdentity))
+                        return RejectAutoLoad(type);
+                    using (var reader = new StreamReader(new MemoryStream(bytes)))
+                        _customLoadedXml = reader.ReadToEnd();
+                }
                 VanillaSaveRoute mirrorRoute;
                 bool isMirroredVanilla = SaveRuntimeState.TryConsumePendingMirroredVanillaLoad(type, out mirrorRoute)
                     || SaveRegistryCore.TryGetStandardVanillaMirrorRoute(type, scenarioId, entry, out mirrorRoute);
@@ -91,9 +122,42 @@ namespace ShelteredAPI.Saves.Runtime
             catch (Exception ex)
             {
                 MMLog.WriteError("custom load error: " + ex);
+                if (target.ExpectedSaveIdentity != null) return RejectAutoLoad(type);
                 ClearFailedCustomLoad(type);
                 return false;
             }
+        }
+
+        private bool LoadVerifiedVanillaTarget(SaveManager.SaveType type, string identity)
+        {
+            try
+            {
+                byte[] data;
+                if (_inner.PlatformLoad(type) && _inner.PlatformGetLoadedData(out data) && MatchesIdentity(data, identity))
+                {
+                    _verifiedVanillaData = data;
+                    SaveRuntimeState.ClearPendingLoad(type);
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                MMLog.WriteWarning("[PlatformLoad] Auto-load failed: " + ex.Message);
+            }
+            return RejectAutoLoad(type);
+        }
+
+        private bool RejectAutoLoad(SaveManager.SaveType type)
+        {
+            _rejectedAutoLoad = true;
+            ClearFailedCustomLoad(type);
+            MMLog.WriteWarning("[AutoLoad] The selected save changed before it could be loaded. Choose it again in Manager.");
+            return false;
+        }
+
+        private static bool MatchesIdentity(byte[] bytes, string identity)
+        {
+            return bytes != null && string.Equals(AutoLoadSaveIdentity.Compute(bytes), identity, StringComparison.Ordinal);
         }
 
         private void ClearFailedCustomLoad(SaveManager.SaveType type)

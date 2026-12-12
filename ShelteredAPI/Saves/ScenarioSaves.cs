@@ -46,11 +46,7 @@ namespace ShelteredAPI.Saves
         {
             scenarioId = ScenarioSaveIdGuards.RequireCustomScenarioId(scenarioId, "ScenarioSaves.CreateNext");
 
-            SaveCreateOptions normalized = options ?? new SaveCreateOptions();
-            if (normalized.absoluteSlot <= 0)
-                normalized.absoluteSlot = GetNextAvailableSlot(scenarioId);
-
-            return GetTrustedRegistry(scenarioId).CreateSave(normalized);
+            return GetTrustedRegistry(scenarioId).CreateSave(options);
         }
 
         public static int GetNextAvailableSlot(string scenarioId)

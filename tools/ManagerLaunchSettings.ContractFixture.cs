@@ -47,6 +47,8 @@ internal static partial class ManagerLaunchSettingsFixture
             throw new InvalidOperationException("Manager did not load the seeded standard-layout INI.");
         settings.DevMode = true;
         settings.LogLevel = "Debug";
+        settings.AutoLoadSaveSlot = 5;
+        settings.AutoLoadSaveIdentity = "VQ0/fixtureSaveIdentity=";
         WriteLaunchSettings(service, settings);
 
         var expected = new Dictionary<string, string>(preserved)
@@ -59,7 +61,8 @@ internal static partial class ManagerLaunchSettingsFixture
             { "AutoCondenseSaves", "ask" },
             { "SaveBackupRetention", "10" },
             { "IgnoreOrderChecks", "False" },
-            { "AutoLoadSaveSlot", settings.AutoLoadSaveSlot.ToString() }
+            { "AutoLoadSaveSlot", settings.AutoLoadSaveSlot.ToString() },
+            { "AutoLoadSaveIdentity", settings.AutoLoadSaveIdentity }
         };
         var actual = File.ReadAllLines(ini).Where(line => line.Length > 0 && !line.StartsWith("#"))
             .Select(line => line.Split(new[] { '=' }, 2))
@@ -73,6 +76,7 @@ internal static partial class ManagerLaunchSettingsFixture
 
         AppSettings reopened = new SettingsService().Load();
         if (reopened.WindowX != 70 || !reopened.EnableNexusIntegration ||
+            reopened.AutoLoadSaveSlot != settings.AutoLoadSaveSlot || reopened.AutoLoadSaveIdentity != settings.AutoLoadSaveIdentity ||
             reopened.NexusOAuthTokens.AccessToken != "dummy-access" ||
             reopened.NexusOAuthTokens.RefreshToken != "dummy-refresh")
         {

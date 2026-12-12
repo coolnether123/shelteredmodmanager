@@ -431,6 +431,7 @@ namespace Manager.Views
             if (selected != null)
             {
                 _settings.AutoLoadSaveSlot = selected.Slot;
+                _settings.AutoLoadSaveIdentity = selected.Identity;
                 if (selected.Slot == AUTO_LOAD_NEW_SAVE)
                     Log("Auto-load set to start a new save in the first free slot.");
                 else
@@ -441,6 +442,7 @@ namespace Manager.Views
         private class SaveSlotItem
         {
             public int Slot { get; set; }
+            public string Identity { get; set; }
             public string Description { get; set; }
             public override string ToString() => Description;
         }
@@ -476,9 +478,17 @@ namespace Manager.Views
                     saves = discovery.DiscoverSaves(_settings.GamePath);
                 foreach (var save in saves)
                 {
-                    var item = new SaveSlotItem { Slot = save.AbsoluteSlot, Description = save.ToString() };
+                    if (string.IsNullOrEmpty(save.AutoLoadIdentity)) continue;
+                    var item = new SaveSlotItem
+                    {
+                        Slot = save.AbsoluteSlot,
+                        Identity = save.AutoLoadIdentity,
+                        Description = save.ToString()
+                    };
                     int idx = _autoLoadComboBox.Items.Add(item);
-                    if (save.AbsoluteSlot == currentSelection) selectIndex = idx;
+                    if (currentSelection > 0 && (currentSelection <= 3) == (item.Slot <= 3)
+                        && string.Equals(item.Identity, _settings.AutoLoadSaveIdentity, StringComparison.Ordinal))
+                        selectIndex = idx;
                 }
 
                 _autoLoadComboBox.SelectedIndex = selectIndex;

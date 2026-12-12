@@ -294,6 +294,10 @@ namespace Manager.Core.Services
                     settings.AutoLoadSaveSlot = slot;
             }
 
+            string autoLoadIdentity;
+            if (raw.TryGetValue("AutoLoadSaveIdentity", out autoLoadIdentity))
+                settings.AutoLoadSaveIdentity = autoLoadIdentity;
+
             string windowX;
             if (raw.TryGetValue("WindowX", out windowX))
             {
@@ -409,6 +413,7 @@ namespace Manager.Core.Services
                 : string.Empty;
             data["ManagerNexusModId"] = settings.ManagerNexusModId.ToString();
             data["AutoLoadSaveSlot"] = settings.AutoLoadSaveSlot.ToString();
+            data["AutoLoadSaveIdentity"] = settings.AutoLoadSaveIdentity ?? string.Empty;
             data["WindowX"] = settings.WindowX.ToString();
             data["WindowY"] = settings.WindowY.ToString();
             data["WindowWidth"] = settings.WindowWidth.ToString();
@@ -435,7 +440,8 @@ namespace Manager.Core.Services
                 { "AutoCondenseSaves", settings.AutoCondenseSaves ?? "ask" },
                 { "SaveBackupRetention", AppSettings.FormatSaveBackupRetention(settings.SaveBackupRetention) },
                 { "IgnoreOrderChecks", settings.IgnoreOrderChecks.ToString() },
-                { "AutoLoadSaveSlot", settings.AutoLoadSaveSlot.ToString() }
+                { "AutoLoadSaveSlot", settings.AutoLoadSaveSlot.ToString() },
+                { "AutoLoadSaveIdentity", settings.AutoLoadSaveIdentity ?? string.Empty }
             };
             WritePerformanceSettings(data, settings);
 

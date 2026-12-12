@@ -62,11 +62,75 @@ namespace Smm.FirstRun
                 Verify(backup);
 
                 // Keep a verified copy of the current save data before replacing any file.
-                Capture("before-restore-");
+                string safety = Capture("before-restore-");
                 FirstRunFiles.IsDirectory(Path.Combine(_gameRoot, "mods"));
                 FirstRunFiles.CopyTree(Path.Combine(backup, "saves"), Path.Combine(_gameRoot, "saves"), false);
                 FirstRunFiles.CopyTree(ModDataPath(backup), ModDataPath(_gameRoot), false);
+                ClearNewSlotData(backup, safety);
             }
+        }
+
+        private void ClearNewSlotData(string backup, string safety)
+        {
+            string safetySaves = Path.Combine(ModDataPath(safety), "Saves");
+            if (!FirstRunFiles.IsDirectory(safetySaves)) return;
+
+            foreach (string scope in Directory.GetDirectories(safetySaves))
+            foreach (string slot in Directory.GetDirectories(scope, "Slot_*"))
+            {
+                string scenarioName = Path.GetFileName(scope);
+                string slotName = Path.GetFileName(slot);
+                string relativeSlot = Path.Combine(Path.Combine("Saves", scenarioName), slotName);
+                string restoreSlot = Path.Combine(ModDataPath(backup), relativeSlot);
+                if (!File.Exists(Path.Combine(restoreSlot, "SaveData.xml"))
+                    && !HasRestoredNativeSave(backup, scenarioName, slotName))
+                    continue;
+
+                string capturedMods = Path.Combine(slot, "mods");
+                if (!FirstRunFiles.IsDirectory(capturedMods)) continue;
+                foreach (string mod in Directory.GetDirectories(capturedMods))
+                {
+                    string relativeData = Path.Combine(Path.Combine("mods", Path.GetFileName(mod)), "data.json");
+                    string savedData = Path.Combine(mod, "data.json");
+                    if (!FirstRunFiles.Attributes(savedData).HasValue
+                        || FirstRunFiles.Attributes(Path.Combine(restoreSlot, relativeData)).HasValue)
+                        continue;
+
+                    string liveSlot = Path.Combine(ModDataPath(_gameRoot), relativeSlot);
+                    if (!FirstRunFiles.IsDirectory(Path.GetDirectoryName(liveSlot))
+                        || !FirstRunFiles.IsDirectory(liveSlot)
+                        || !FirstRunFiles.IsDirectory(Path.Combine(liveSlot, "mods"))
+                        || !FirstRunFiles.IsDirectory(Path.Combine(Path.Combine(liveSlot, "mods"), Path.GetFileName(mod))))
+                        continue;
+                    string liveData = Path.Combine(liveSlot, relativeData);
+                    if (!FirstRunFiles.Attributes(liveData).HasValue) continue;
+                    if (FirstRunFiles.Hash(liveData) != FirstRunFiles.Hash(savedData))
+                        throw new IOException("Mod save data changed during restore. Close Sheltered and retry.");
+                    File.Delete(liveData);
+                }
+            }
+        }
+
+        private static bool HasRestoredNativeSave(string backup, string scenario, string slot)
+        {
+            string nativeName = null;
+            if (string.Equals(scenario, "Standard", StringComparison.OrdinalIgnoreCase))
+            {
+                switch (slot.ToUpperInvariant())
+                {
+                    case "SLOT_1": nativeName = "savedata_01.dat"; break;
+                    case "SLOT_2": nativeName = "savedata_02.dat"; break;
+                    case "SLOT_3": nativeName = "savedata_03.dat"; break;
+                }
+            }
+            else if (string.Equals(slot, "Slot_1", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.Equals(scenario, "Surrounded", StringComparison.OrdinalIgnoreCase))
+                    nativeName = "savedata_surrounded.dat";
+                if (string.Equals(scenario, "Stasis", StringComparison.OrdinalIgnoreCase))
+                    nativeName = "savedata_stasis.dat";
+            }
+            return nativeName != null && File.Exists(Path.Combine(Path.Combine(backup, "saves"), nativeName));
         }
 
         internal static bool TryPrepare(string gameRoot, out Exception error)

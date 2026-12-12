@@ -47,8 +47,31 @@ namespace ModAPI.Persistence
             return SerializeContainer(containerObj);
         }
 
-        internal void Write(string rootPath, string json)
+        internal void Write(string rootPath, string json, bool keepUnregistered)
         {
+            if (keepUnregistered)
+            {
+                var previous = Load(rootPath);
+                if (previous != null)
+                {
+                    if (previous.DeserializeError != null)
+                        throw new InvalidDataException("Could not preserve older data: " + previous.DeserializeError);
+
+                    string error;
+                    var data = DeserializeContainer(json, out error);
+                    if (error != null)
+                        throw new InvalidDataException(error);
+
+                    var registered = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (ModDataEntry entry in data.entries)
+                        registered.Add(entry.key);
+                    foreach (ModDataEntry entry in previous.Data.entries)
+                        if (registered.Add(entry.key))
+                            data.entries.Add(entry);
+                    json = SerializeContainer(data);
+                }
+            }
+
             string modFilePath = GetCurrentFilePath(rootPath);
             string modDataFolder = Path.GetDirectoryName(modFilePath);
             if (!Directory.Exists(modDataFolder)) Directory.CreateDirectory(modDataFolder);

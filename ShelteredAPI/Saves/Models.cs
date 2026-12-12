@@ -22,7 +22,12 @@ namespace ShelteredAPI.Saves
         public int factionDiff = 1;
         public int moodDiff = 1;
         public string familyName = string.Empty;
-        public string saveTime = string.Empty; 
+        public string saveTime = string.Empty;
+
+        internal SaveInfo Copy()
+        {
+            return (SaveInfo)MemberwiseClone();
+        }
     }
 
     /// <summary>
@@ -32,7 +37,8 @@ namespace ShelteredAPI.Saves
     [Serializable]
     public class SaveEntry
     {
-        public string id;                    // GUID string
+        /// <summary>Opaque identifier for the current slot. Enumerate saves again after organizing slots.</summary>
+        public string id;
         public int absoluteSlot;             // 1-based slot number (1, 2, 3, 4, ...)
         public string name;                  // display name
         public string createdAt;             // ISO-8601
@@ -46,6 +52,13 @@ namespace ShelteredAPI.Saves
         public string previewPath;           // relative path to preview png
         public string extra;                 // optional freeform JSON (flat)
         public SaveInfo saveInfo = new SaveInfo();
+
+        internal SaveEntry Copy()
+        {
+            var result = (SaveEntry)MemberwiseClone();
+            result.saveInfo = saveInfo == null ? null : saveInfo.Copy();
+            return result;
+        }
     }
 
     /// <summary>

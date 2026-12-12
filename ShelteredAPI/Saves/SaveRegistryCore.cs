@@ -1,3 +1,4 @@
+using Smm.Saves;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -45,7 +46,11 @@ namespace ShelteredAPI.Saves
         /// </summary>
         public SaveEntry[] ListSaves()
         {
-            return GetValidEntriesList().ToArray();
+            var entries = GetValidEntriesList();
+            var results = new SaveEntry[entries.Count];
+            for (int i = 0; i < entries.Count; i++)
+                results[i] = entries[i].Copy();
+            return results;
         }
 
         private List<SaveEntry> GetValidEntriesList()
@@ -81,7 +86,7 @@ namespace ShelteredAPI.Saves
         public SaveEntry GetSave(string saveId)
         {
             foreach (var e in GetAllEntries().Values)
-                if (e.id == saveId) return e;
+                if (e.id == saveId) return e.Copy();
             return null;
         }
 
@@ -92,7 +97,7 @@ namespace ShelteredAPI.Saves
         {
             var entries = GetAllEntries();
             if (entries.TryGetValue(absoluteSlot, out var entry))
-                return entry;
+                return entry.Copy();
             return null;
         }
 
@@ -266,6 +271,15 @@ namespace ShelteredAPI.Saves
                 _cacheValid = false;
                 _entryCache = null;
             }
+        }
+
+        internal static void WarnUnsupportedExtraJson(System.Reflection.Assembly caller)
+        {
+            ModEntry mod;
+            string id = ModRegistry.TryGetModByAssembly(caller, out mod) && mod != null
+                ? mod.Id : caller.GetName().Name;
+            MMLog.WarnOnce("unsupported-save-extra-json:" + id, "[Saves] " + id
+                + " supplied extraJson. Use context.SaveSystem.RegisterModData to store per-save mod data.");
         }
 
         public SaveEntry CreateSave(SaveCreateOptions opts)
@@ -935,6 +949,54 @@ namespace ShelteredAPI.Saves
 
             byte[] decryptedData = DecryptVanillaSave(encryptedData);
             return ReadSaveInfoFromXml(decryptedData);
+        }
+
+        internal static bool TryResolveAutoLoadSlot(int requestedSlot, string identity, out int slot, out string contentHash)
+        {
+            slot = 0;
+            contentHash = null;
+            if (requestedSlot <= 0 || string.IsNullOrEmpty(identity)) return false;
+
+            if (requestedSlot <= 3)
+            {
+                for (int i = 1; i <= 3; i++)
+                {
+                    string path = GetVanillaSavePath(i);
+                    if (!File.Exists(path)) continue;
+                    var bytes = DecryptVanillaSave(File.ReadAllBytes(path));
+                    if (!RecordAutoLoadMatch(i, bytes, null, identity, ref slot, ref contentHash)) return false;
+                }
+            }
+            else
+            {
+                foreach (var entry in ExpandedVanillaSaves.List())
+                {
+                    if (entry.absoluteSlot < 4) continue;
+                    string path = DirectoryProvider.EntryPath(entry.scenarioId, entry.absoluteSlot, false);
+                    var lineage = SaveBackupLineageStore.TryReadCustomLineageId(Path.GetDirectoryName(path));
+                    if (!RecordAutoLoadMatch(entry.absoluteSlot, File.ReadAllBytes(path), lineage, identity, ref slot, ref contentHash))
+                        return false;
+                }
+            }
+            return slot > 0;
+        }
+
+        private static bool RecordAutoLoadMatch(int candidateSlot, byte[] bytes, string lineage, string identity,
+            ref int slot, ref string contentHash)
+        {
+            string hash = AutoLoadSaveIdentity.Compute(bytes);
+            if (!string.Equals(hash, identity, StringComparison.Ordinal)
+                && !string.Equals(AutoLoadSaveIdentity.FromLineage(lineage), identity, StringComparison.Ordinal))
+                return true;
+            if (slot != 0)
+            {
+                slot = 0;
+                contentHash = null;
+                return false;
+            }
+            slot = candidateSlot;
+            contentHash = hash;
+            return true;
         }
 
         internal static string GetVanillaSavePath(int slotNumber)

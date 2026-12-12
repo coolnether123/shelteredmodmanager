@@ -179,6 +179,12 @@ namespace Manager.Core.Services
             if (!original.HasValue) throw new IOException("An old mod folder changed during import.");
             var current = FirstRunFiles.Attributes(target);
             bool directory = (original.Value & FileAttributes.Directory) != 0;
+            int slot;
+            if (merge && directory && IsSaveSlot(target, out slot))
+            {
+                ImportSaveSlot(source, target, previous, useOld);
+                return;
+            }
             if (merge && directory && current.HasValue && (current.Value & FileAttributes.Directory) != 0)
             {
                 foreach (string entry in Directory.GetFileSystemEntries(source))
@@ -215,6 +221,66 @@ namespace Manager.Core.Services
                 if (Directory.Exists(staged)) FirstRunFiles.DeleteStagingTree(staged);
                 else if (File.Exists(staged)) File.Delete(staged);
             }
+        }
+
+        private bool IsSaveSlot(string path, out int slot)
+        {
+            slot = 0;
+            string name = Path.GetFileName(path);
+            string scope = Path.GetDirectoryName(path);
+            string saves = Path.Combine(Path.Combine(Path.Combine(_root, "mods"), "ModAPI"), "Saves");
+            return string.Equals(Path.GetDirectoryName(scope), saves, StringComparison.OrdinalIgnoreCase)
+                && name.StartsWith("Slot_", StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(name.Substring(5), out slot) && slot > 0;
+        }
+
+        private void ImportSaveSlot(string source, string target, string previous, bool useOld)
+        {
+            if (useOld || !FirstRunFiles.Attributes(target).HasValue)
+            {
+                ImportItem(source, target, previous, useOld, false);
+                return;
+            }
+
+            string[] incoming = FirstRunFiles.Inventory(source);
+            if (incoming.SequenceEqual(FirstRunFiles.Inventory(target))) return;
+
+            // Only identical inventories prove the current slot already contains this import.
+            // Reserve original slot numbers from this import so later siblings keep their positions.
+            string scope = Path.GetDirectoryName(target);
+            var reserved = new HashSet<string>(
+                Directory.GetFileSystemEntries(Path.GetDirectoryName(source)).Select(Path.GetFileName),
+                StringComparer.OrdinalIgnoreCase);
+            foreach (string candidate in Directory.GetDirectories(scope, "Slot_*"))
+            {
+                int candidateSlot;
+                if (IsSaveSlot(candidate, out candidateSlot) && !reserved.Contains(Path.GetFileName(candidate))
+                    && incoming.SequenceEqual(FirstRunFiles.Inventory(candidate)))
+                    return;
+            }
+
+            string mode = Path.GetFileName(scope);
+            int first = string.Equals(mode, "Standard", StringComparison.OrdinalIgnoreCase) ? 4 : 1;
+            // Built-in scenario slot 1 mirrors a native save. Keep conflicts out of its reserved storage.
+            if (string.Equals(mode, "Surrounded", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(mode, "Stasis", StringComparison.OrdinalIgnoreCase))
+            {
+                ImportItem(source, Path.Combine(Path.GetDirectoryName(previous), "separate-" + Path.GetFileName(source)),
+                    previous, false, false);
+                return;
+            }
+
+            for (int slot = first; slot < int.MaxValue; slot++)
+            {
+                string name = "Slot_" + slot.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                string candidate = Path.Combine(scope, name);
+                if (!reserved.Contains(name) && !FirstRunFiles.Attributes(candidate).HasValue)
+                {
+                    ImportItem(source, candidate, previous, false, false);
+                    return;
+                }
+            }
+            throw new IOException("No free slot was available for a different family from the old installation.");
         }
 
         private static void Move(string source, string destination, bool directory)

@@ -134,6 +134,40 @@ public static class ModPersistenceContracts
         host.Save();
         PluginRunner.IsQuitting = false;
         Check(File.ReadAllText(guardedFile) == populated, "shutdown cannot replace the populated file with a deferred snapshot");
+        var empty = SaveSystemImpl.GetForMod("empty.mod");
+        string emptyFile = Path.Combine(root, "mods/empty.mod/data.json");
+        string oldFile = Path.Combine(root, "mods/empty-old.mod/data.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(oldFile));
+        File.WriteAllText(oldFile, saved);
+        SaveSystemImpl.GetForMod("empty-old.mod");
+        host.Save();
+        bool skipEmpty = !File.Exists(emptyFile) && File.ReadAllText(oldFile) == saved;
+        int oldCallback = 0;
+        empty.RegisterModData("new-key", new Data(), delegate(Data data) { oldCallback++; });
+        empty.RegisterModData("new-key", new Data());
+        host.Load();
+        bool clearedCallback = oldCallback == 0;
+        Console.WriteLine((skipEmpty ? "PASS" : "FAIL") + " #8 empty registries create no file or overwrite old data.");
+        Console.WriteLine((clearedCallback ? "PASS" : "FAIL") + " #25 re-registration clears the old migration.");
+        if (!skipEmpty || !clearedCallback)
+            throw new Exception("Persistence review regressions failed.");
+        _checks += 2;
+        using (var startup = first.BeginRegistration())
+        {
+            first.RegisterModData("a", new Data { Value = 999 });
+            first.RegisterModData("failed", new Data { Value = 999 });
+        }
+        using (var startup = second.BeginRegistration())
+        {
+            second.RegisterModData("sibling", new Data { Value = 321 });
+            startup.Commit();
+        }
+        File.WriteAllText(file, "{\"entries\":[{\"key\":\"failed\",\"json\":\"{\\\"Value\\\":123}\"}]}");
+        a.Value = 456;
+        host.Save();
+        string afterFailure = File.ReadAllText(file);
+        Check(afterFailure.Contains("123") && afterFailure.Contains("321") && afterFailure.Contains("456") &&
+            !afterFailure.Contains("999"), "failed startup keeps its old data and leaves successful siblings registered");
         Console.WriteLine("Persistence contracts: " + _checks + " passed, 0 failed.");
     }
 

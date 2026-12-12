@@ -1020,11 +1020,16 @@ namespace Manager.Views
             {
                 foreach (string package in packages)
                 {
-                    string modId;
                     string error;
-                    NexusInstallResult result = _installService.InstallLocalPackage(package, _settings.ModsPath, ConfirmReplace, out modId, out error);
-                    if (result != null && !string.IsNullOrEmpty(modId))
-                        (result.ReplacedExistingMod ? replacements : installed).Add(modId);
+                    NexusInstallResult result = _installService.InstallLocalPackage(package, _settings.ModsPath, ConfirmReplace,
+                        (mods, versions) => ManagerDialog.SelectArchiveMods(FindForm(), mods, versions), out error);
+                    if (result != null)
+                    {
+                        foreach (NexusInstallResult item in result.BundleInstalls ?? new List<NexusInstallResult> { result })
+                            (item.ReplacedExistingMod ? replacements : installed).Add(item.InstalledModId);
+                        if (result.BundleWarnings != null)
+                            failures.AddRange(result.BundleWarnings);
+                    }
                     else if (!string.IsNullOrEmpty(error))
                         failures.Add(Path.GetFileName(package.TrimEnd('\\', '/')) + ": " + error);
                 }
@@ -1158,7 +1163,10 @@ namespace Manager.Views
                 return;
             try
             {
-                _listService.SaveProfile(_settings.ModsPath, name, _enabledMods);
+                bool exists = _listService.ProfileExists(_settings.ModsPath, name);
+                if (exists && !ConfirmProfileOverwrite(name))
+                    return;
+                _listService.SaveProfile(_settings.ModsPath, name, _enabledMods, exists);
                 _listService.SetActiveProfile(_settings.ModsPath, name);
             }
             catch (Exception ex)
@@ -1168,6 +1176,12 @@ namespace Manager.Views
             }
             UpdateProfileButton();
             ShowAction(NoticeKind.Success, "Saved the profile “" + name + "”. Changes you make are saved to it.", null, null);
+        }
+
+        private bool ConfirmProfileOverwrite(string name)
+        {
+            return ManagerDialog.Confirm(this, "Replace profile?", "Replace “" + name + "” with your current mod selection and order?",
+                "Replace profile", ActionButtonKind.Primary);
         }
 
         private void RenameProfile(string oldName)
@@ -1253,7 +1267,7 @@ namespace Manager.Views
                     ModItem mod = _allMods.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));
                     savedMods.Add(mod ?? new ModItem(id, id, string.Empty));
                 }
-                _listService.SaveProfile(_settings.ModsPath, active, savedMods);
+                _listService.SaveProfileKeepingMissing(_settings.ModsPath, active, savedMods, _allMods);
             }
             catch
             {
@@ -1453,17 +1467,18 @@ namespace Manager.Views
 
         private void OfferMissingMods(ModListFile list, string prefix)
         {
-            int missing = 0;
-            foreach (ModListEntry entry in list.mods)
-                if (FindMod(entry.id) == null)
-                    missing++;
+            var missing = list.mods.Where(entry => FindMod(entry.id) == null).ToArray();
             List<NexusModReference> downloads = MissingNexusReferences(list);
-            if (missing == 0)
+            if (missing.Length == 0)
             {
                 ShowAction(NoticeKind.Info, prefix, "Undo", delegate { Undo(); });
                 return;
             }
-            string message = prefix + " " + missing + (missing == 1 ? " mod in it isn't installed." : " mods in it aren't installed.");
+            var names = missing.Select(entry => string.IsNullOrEmpty((entry.name ?? string.Empty).Trim()) ? "Unnamed mod" : entry.name);
+            string message = prefix + " Missing mods (" + missing.Length + "): " + string.Join(", ", names.Take(3).ToArray());
+            if (missing.Length > 3)
+                message += " and " + (missing.Length - 3) + " more";
+            message += ".";
             if (downloads.Count > 0 && NexusInstallRequested != null)
             {
                 ModListFile pending = list;
