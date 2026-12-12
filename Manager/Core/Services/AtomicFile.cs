@@ -6,7 +6,12 @@ namespace Manager.Core.Services
 {
     internal static class AtomicFile
     {
-        internal static void WriteAllText(string path, string text, bool allowReplace = true)
+        internal static void WriteAllText(string path, string text)
+        {
+            WriteAllText(path, text, true);
+        }
+
+        internal static void WriteAllText(string path, string text, bool allowReplace)
         {
             string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
