@@ -64,6 +64,7 @@ namespace ModAPI.Core
         public static List<ModEntry> LoadedMods { get; private set; }
         internal static readonly List<ModEntry> SuccessfullyLoadedMods = new List<ModEntry>();
         public static bool PluginsActivated { get; private set; }
+        internal static bool IsStartupComplete { get; private set; }
 
         public static event Action OnSessionStartedEvent;
         public static event Action OnNewGameEvent;
@@ -108,6 +109,7 @@ namespace ModAPI.Core
         /// </param>
         public void loadAssemblies(GameObject doorstepGameObject)
         {
+            IsStartupComplete = false;
             _startupStopwatch = Stopwatch.StartNew();
             _loadErrors = 0;
             PluginsActivated = false;
@@ -145,6 +147,7 @@ namespace ModAPI.Core
 
         private void CompleteStartupLog()
         {
+            IsStartupComplete = true;
             if (_startupStopwatch == null)
             {
                 MMLog.Write(string.Format("Startup complete. Loaded {0} plugin(s), {1} error(s).", _plugins.Count, _loadErrors));

@@ -26,16 +26,17 @@ namespace Manager.Views
     //                      (such as dark mode). These settings do not change game behavior.
     //   2. Saves           How the manager touches the player's save files
     //                      (auto-organize slots, backup retention).
-    //   3. Nexus           Nexus Mods integration: enable switch, OAuth session,
+    //   3. Startup & Performance  Optional game startup and loading improvements.
+    //   4. Nexus           Nexus Mods integration: enable switch, OAuth session,
     //                      account status, prerelease opt-in, and advanced
     //                      endpoint overrides. Everything here is gated by the
     //                      "Enable Nexus features" checkbox.
-    //   4. Runtime Features Dynamic toggles registered by mods at runtime and
+    //   5. Runtime Features Dynamic toggles registered by mods at runtime and
     //                      read back from ModAPI. This tab does not define them.
-    //   5. Developer       Advanced diagnostic/safety-bypass switches, hidden
+    //   6. Developer       Advanced diagnostic/safety-bypass switches, hidden
     //                      behind Developer Mode. Use this section only for settings
     //                      that normal players do not need, such as logging verbosity.
-    //   6. Actions         Reset buttons. Always rendered last.
+    //   7. Actions         Reset buttons. Always rendered last.
     //
     // Rule of thumb: if a setting drives a user-facing feature, it lives in
     // that feature's section, not in Developer. Developer is for diagnostics
@@ -70,7 +71,13 @@ namespace Manager.Views
         private bool _hasImportedFolders;
         private bool _hasFirstRunBackup;
 
-        // 3. Nexus
+        // 3. Startup & Performance
+        private Label _performanceLabel;
+        private CheckBox _enableVanillaPerfFixesCheckBox;
+        private CheckBox _skipIntroLogosCheckBox;
+        private CheckBox _fastLoadingTransitionsCheckBox;
+
+        // 4. Nexus
         private Label _nexusLabel;
         private CheckBox _enableNexusCheckBox;
         private Button _nexusOAuthSignInButton;
@@ -91,13 +98,13 @@ namespace Manager.Views
         private TextBox _managerNexusModIdTextBox;
         private Panel _separator;
 
-        // 4. Runtime Features
+        // 5. Runtime Features
         private Label _runtimeFeaturesLabel;
         private Button _runtimeFeaturesRefreshButton;
         private Panel _runtimeFeaturesPanel;
         private Label _runtimeFeaturesEmptyLabel;
 
-        // 5. Developer
+        // 6. Developer
         private CheckBox _devModeCheckBox;
         private GroupBox _devSettingsGroup;
         private CheckBox _verboseLoggingCheckBox;
@@ -106,7 +113,7 @@ namespace Manager.Views
         private CheckBox _skipHarmonyCheckBox;
         private CheckBox _ignoreOrderCheckBox;
 
-        // 6. Actions
+        // 7. Actions
         private Button _resetButton;
         private Button _resetWindowButton;
 
@@ -234,6 +241,7 @@ namespace Manager.Views
             // Build each section top-to-bottom in the same order it renders.
             BuildAppearanceControls();
             BuildSavesControls();
+            BuildPerformanceControls();
             BuildNexusControls();
             BuildRuntimeFeaturesControls();
             BuildDeveloperControls();
@@ -324,7 +332,42 @@ namespace Manager.Views
             _tidyOldInstallButton.Visible = false;
         }
 
-        // 3. Nexus
+        // 3. Startup & Performance
+        private void BuildPerformanceControls()
+        {
+            _performanceLabel = new Label
+            {
+                Text = "STARTUP & PERFORMANCE",
+                Font = ManagerTheme.Display(10f),
+                AutoSize = true,
+                UseMnemonic = false
+            };
+
+            _enableVanillaPerfFixesCheckBox = CreatePerformanceCheckBox(
+                "Optimize game loading and map performance",
+                "Fixes slow save reading, extra map memory use, and extra background logging while keeping gameplay identical. Turn off if troubleshooting.");
+            _enableVanillaPerfFixesCheckBox.Checked = true;
+            _skipIntroLogosCheckBox = CreatePerformanceCheckBox(
+                "Skip intro logos and legal screens",
+                "Go straight to the main menu once mods finish loading.");
+            _fastLoadingTransitionsCheckBox = CreatePerformanceCheckBox(
+                "Faster loading screen transitions",
+                "Shortens fade animations and extra waits when loading, starting, or exiting a game.");
+        }
+
+        private CheckBox CreatePerformanceCheckBox(string text, string tooltip)
+        {
+            var checkBox = new ThemedCheckBox
+            {
+                Text = text,
+                Font = new Font("Segoe UI", 10f),
+                AutoSize = true
+            };
+            _helpToolTip.SetToolTip(checkBox, tooltip);
+            return checkBox;
+        }
+
+        // 4. Nexus
         // Nexus Mods integration. The enable checkbox gates every other
         // control in this section (see SetNexusInputsEnabled). Rarely-touched
         // endpoint overrides live behind the "Advanced" collapsible panel.
@@ -449,7 +492,7 @@ namespace Manager.Views
             _separator.Width = 700;
         }
 
-        // 4. Runtime Features
+        // 5. Runtime Features
         // Mod-registered toggles loaded from ModAPI at runtime. The checkboxes
         // themselves are created dynamically in RebuildRuntimeFeatureControls.
         private void BuildRuntimeFeaturesControls()
@@ -479,7 +522,7 @@ namespace Manager.Views
             _runtimeFeaturesPanel.Controls.Add(_runtimeFeaturesEmptyLabel);
         }
 
-        // 5. Developer
+        // 6. Developer
         // Diagnostics and safety-check bypasses, hidden until Dev Mode is on.
         // Only put a setting here if a normal player never needs it and a wrong
         // value cannot corrupt saves or mods (logging, dependency/order skips).
@@ -538,7 +581,7 @@ namespace Manager.Views
             _devSettingsGroup.Controls.Add(_ignoreOrderCheckBox);
         }
 
-        // 6. Actions
+        // 7. Actions
         // Destructive/reset buttons. Always rendered last.
         private void BuildActionControls()
         {
@@ -575,7 +618,13 @@ namespace Manager.Views
             _contentPanel.Controls.Add(_restoreFirstRunButton);
             _contentPanel.Controls.Add(_tidyOldInstallButton);
 
-            // 3. Nexus
+            // 3. Startup & Performance
+            _contentPanel.Controls.Add(_performanceLabel);
+            _contentPanel.Controls.Add(_enableVanillaPerfFixesCheckBox);
+            _contentPanel.Controls.Add(_skipIntroLogosCheckBox);
+            _contentPanel.Controls.Add(_fastLoadingTransitionsCheckBox);
+
+            // 4. Nexus
             _contentPanel.Controls.Add(_nexusLabel);
             _contentPanel.Controls.Add(_enableNexusCheckBox);
             _contentPanel.Controls.Add(_nexusApiKeyPageLink);
@@ -590,16 +639,16 @@ namespace Manager.Views
             _contentPanel.Controls.Add(_nexusAdvancedPanel);
             _contentPanel.Controls.Add(_separator);
 
-            // 4. Runtime Features
+            // 5. Runtime Features
             _contentPanel.Controls.Add(_runtimeFeaturesLabel);
             _contentPanel.Controls.Add(_runtimeFeaturesRefreshButton);
             _contentPanel.Controls.Add(_runtimeFeaturesPanel);
 
-            // 5. Developer
+            // 6. Developer
             _contentPanel.Controls.Add(_devModeCheckBox);
             _contentPanel.Controls.Add(_devSettingsGroup);
 
-            // 6. Actions
+            // 7. Actions
             _contentPanel.Controls.Add(_resetButton);
             _contentPanel.Controls.Add(_resetWindowButton);
         }
@@ -623,6 +672,9 @@ namespace Manager.Views
             _autoCondenseCombo.SelectedIndexChanged += AutoCondenseCombo_SelectedIndexChanged;
             _saveBackupRetentionCombo.SelectedIndexChanged += SaveBackupRetentionCombo_SelectedIndexChanged;
             _saveBackupRetentionCountNumeric.ValueChanged += SaveBackupRetentionCountNumeric_ValueChanged;
+            _enableVanillaPerfFixesCheckBox.CheckedChanged += PerformanceCheckBox_CheckedChanged;
+            _skipIntroLogosCheckBox.CheckedChanged += PerformanceCheckBox_CheckedChanged;
+            _fastLoadingTransitionsCheckBox.CheckedChanged += PerformanceCheckBox_CheckedChanged;
             _enableNexusCheckBox.CheckedChanged += EnableNexusCheckBox_CheckedChanged;
             _nexusOAuthSignInButton.Click += NexusOAuthSignInButton_Click;
             _nexusOAuthSignOutButton.Click += NexusOAuthSignOutButton_Click;
@@ -765,6 +817,9 @@ namespace Manager.Views
                 else _autoCondenseCombo.SelectedIndex = 0;
 
                 ApplySaveBackupRetentionToUi(_settings.SaveBackupRetention);
+                _enableVanillaPerfFixesCheckBox.Checked = _settings.EnableVanillaPerfFixes;
+                _skipIntroLogosCheckBox.Checked = _settings.SkipIntroLogos;
+                _fastLoadingTransitionsCheckBox.Checked = _settings.FastLoadingTransitions;
                 _enableNexusCheckBox.Checked = _settings.EnableNexusIntegration;
                 _nexusDomainTextBox.Text = _settings.NexusGameDomain ?? "sheltered";
                 _managerNexusModIdTextBox.Text = _settings.ManagerNexusModId > 0 ? _settings.ManagerNexusModId.ToString() : string.Empty;
@@ -799,6 +854,7 @@ namespace Manager.Views
             _settings.AutoCondenseSaves = choice;
             _settings.SaveBackupRetention = ReadSaveBackupRetentionFromUi();
 
+            UpdatePerformanceSettingsFromUI();
             _settings.EnableNexusIntegration = _enableNexusCheckBox.Checked;
             _settings.NexusGameDomain = (_nexusDomainTextBox.Text ?? string.Empty).Trim().ToLowerInvariant();
             int managerModId;
@@ -806,6 +862,22 @@ namespace Manager.Views
                 _settings.ManagerNexusModId = managerModId;
             else
                 _settings.ManagerNexusModId = 0;
+        }
+
+        private void PerformanceCheckBox_CheckedChanged(object sender, EventArgs e)
+        {
+            if (ShouldIgnoreSettingsEvent())
+                return;
+
+            UpdatePerformanceSettingsFromUI();
+            TriggerSave();
+        }
+
+        private void UpdatePerformanceSettingsFromUI()
+        {
+            _settings.EnableVanillaPerfFixes = _enableVanillaPerfFixesCheckBox.Checked;
+            _settings.SkipIntroLogos = _skipIntroLogosCheckBox.Checked;
+            _settings.FastLoadingTransitions = _fastLoadingTransitionsCheckBox.Checked;
         }
 
         private void ApplySaveBackupRetentionToUi(int retention)
@@ -1134,6 +1206,11 @@ namespace Manager.Views
                 "Reset settings", ActionButtonKind.Danger))
                 return;
 
+            ResetSettings();
+        }
+
+        private void ResetSettings()
+        {
             _settings = new AppSettings();
             _nexusAccountStatus = null;
             LoadFromSettings();

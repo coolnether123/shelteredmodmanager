@@ -190,6 +190,15 @@ namespace Manager.Core.Services
             if (raw.TryGetValue("SaveBackupRetention", out saveBackupRetention))
                 settings.SaveBackupRetention = AppSettings.ParseSaveBackupRetention(saveBackupRetention, settings.SaveBackupRetention);
 
+            string performanceSetting;
+            bool performanceValue;
+            if (raw.TryGetValue("EnableVanillaPerfFixes", out performanceSetting) && bool.TryParse(performanceSetting, out performanceValue))
+                settings.EnableVanillaPerfFixes = performanceValue;
+            if (raw.TryGetValue("SkipIntroLogos", out performanceSetting) && bool.TryParse(performanceSetting, out performanceValue))
+                settings.SkipIntroLogos = performanceValue;
+            if (raw.TryGetValue("FastLoadingTransitions", out performanceSetting) && bool.TryParse(performanceSetting, out performanceValue))
+                settings.FastLoadingTransitions = performanceValue;
+
             string apiVersion;
             if (raw.TryGetValue("InstalledModApiVersion", out apiVersion))
                 settings.InstalledModApiVersion = apiVersion;
@@ -375,6 +384,7 @@ namespace Manager.Core.Services
             data["GameBitness"] = settings.GameBitness ?? string.Empty;
             data["AutoCondenseSaves"] = NormalizeAutoCondensePreference(settings.AutoCondenseSaves);
             data["SaveBackupRetention"] = AppSettings.FormatSaveBackupRetention(settings.SaveBackupRetention);
+            WritePerformanceSettings(data, settings);
             data["InstalledModApiVersion"] = settings.InstalledModApiVersion ?? string.Empty;
             data["InstalledShelteredApiVersion"] = settings.InstalledShelteredApiVersion ?? string.Empty;
             data["EnableNexusIntegration"] = settings.EnableNexusIntegration.ToString();
@@ -411,6 +421,39 @@ namespace Manager.Core.Services
             
             if (SettingsChanged != null)
                 SettingsChanged(settings);
+        }
+
+        internal void WriteGameLaunchSettings(string iniPath, AppSettings settings)
+        {
+            var data = new Dictionary<string, string>
+            {
+                { "GamePath", settings.GamePath ?? string.Empty },
+                { "DarkMode", settings.DarkMode.ToString() },
+                { "DevMode", settings.DevMode.ToString() },
+                { "LogLevel", settings.LogLevel ?? "Info" },
+                { "DebugLogScope", settings.DebugLogScope ?? AppSettings.DebugLogScopeMod },
+                { "AutoCondenseSaves", settings.AutoCondenseSaves ?? "ask" },
+                { "SaveBackupRetention", AppSettings.FormatSaveBackupRetention(settings.SaveBackupRetention) },
+                { "IgnoreOrderChecks", settings.IgnoreOrderChecks.ToString() },
+                { "AutoLoadSaveSlot", settings.AutoLoadSaveSlot.ToString() }
+            };
+            WritePerformanceSettings(data, settings);
+
+            // The frame wait can be set directly in the game's INI.
+            const string frameWait = "FastLoadingFrameWait";
+            string value;
+            if (ReadIniFile(iniPath).TryGetValue(frameWait, out value) ||
+                ReadIniFile().TryGetValue(frameWait, out value))
+                data[frameWait] = value;
+
+            WriteLaunchSettings(iniPath, data);
+        }
+
+        private static void WritePerformanceSettings(Dictionary<string, string> data, AppSettings settings)
+        {
+            data["EnableVanillaPerfFixes"] = settings.EnableVanillaPerfFixes.ToString();
+            data["SkipIntroLogos"] = settings.SkipIntroLogos.ToString();
+            data["FastLoadingTransitions"] = settings.FastLoadingTransitions.ToString();
         }
 
         private static DateTime ReadUtc(Dictionary<string, string> raw, string key)
@@ -467,16 +510,16 @@ namespace Manager.Core.Services
             WriteIniFile(data);
         }
 
-        private Dictionary<string, string> ReadIniFile()
+        private Dictionary<string, string> ReadIniFile(string path = null)
         {
             var settings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            
-            if (!File.Exists(_iniPath)) 
+            path = path ?? _iniPath;
+            if (!File.Exists(path))
                 return settings;
 
             try
             {
-                foreach (var line in File.ReadAllLines(_iniPath))
+                foreach (var line in File.ReadAllLines(path))
                 {
                     if (string.IsNullOrEmpty(line) || line.Trim().Length == 0 || line.TrimStart().StartsWith("#"))
                         continue;

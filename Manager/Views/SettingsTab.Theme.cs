@@ -15,7 +15,7 @@ namespace Manager.Views
 
         private Label[] SectionHeadings()
         {
-            return new Label[] { _themeLabel, _savesLabel, _nexusLabel, _runtimeFeaturesLabel };
+            return new Label[] { _themeLabel, _savesLabel, _performanceLabel, _nexusLabel, _runtimeFeaturesLabel };
         }
 
         private void PaintSectionRules(object sender, PaintEventArgs e)

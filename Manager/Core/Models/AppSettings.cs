@@ -148,6 +148,10 @@ namespace Manager.Core.Models
             set { _saveBackupRetention = value; }
         }
 
+        public bool EnableVanillaPerfFixes { get; set; } = true;
+        public bool SkipIntroLogos { get; set; } = false;
+        public bool FastLoadingTransitions { get; set; } = false;
+
         public bool EnableNexusIntegration
         {
             get { return _enableNexusIntegration; }

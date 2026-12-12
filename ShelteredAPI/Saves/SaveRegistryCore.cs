@@ -5,6 +5,7 @@ using System.IO;
 using UnityEngine;
 using ModAPI.Core;
 using ModAPI.Util;
+using ShelteredAPI.Harmony;
 using ShelteredAPI.Saves.Backups;
 using ShelteredAPI.Saves.Runtime;
 
@@ -20,6 +21,8 @@ namespace ShelteredAPI.Saves
     /// </summary>
     internal class SaveRegistryCore : ISaveApi
     {
+        private const int VanillaHeaderPrefixBytes = 4096;
+
         private readonly object _lock = new object();
         private readonly string _scenarioId;
         
@@ -838,19 +841,45 @@ namespace ShelteredAPI.Saves
                     return null;  // Return null for empty slots
                 }
                 
-                // Read and decrypt the file (XOR cipher from PlatformSave_PC)
-                byte[] encryptedData = File.ReadAllBytes(fullPath);
-                byte[] decryptedData = DecryptVanillaSave(encryptedData);
-                
-                // Parse the decrypted XML
-                var info = ReadSaveInfoFromXml(decryptedData);
-                return info;
+                return ReadVanillaSaveInfoFromFile(fullPath, VanillaPerfSettings.EnableVanillaPerfFixes);
             }
             catch (Exception ex)
             {
                 MMLog.WriteError($"Failed to read vanilla save info for slot {slotNumber}: {ex.Message}");
                 return new SaveInfo();  // Unreadable slots remain occupied to prevent overwrite.
             }
+        }
+
+        internal static SaveInfo ReadVanillaSaveInfoFromFile(string fullPath, bool useStreamingHeader)
+        {
+            var info = new SaveInfo();
+            string error;
+            if (useStreamingHeader)
+            {
+                var prefix = new byte[VanillaHeaderPrefixBytes];
+                int bytesRead = 0;
+                using (var file = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    while (bytesRead < prefix.Length)
+                    {
+                        int count = file.Read(prefix, bytesRead, prefix.Length - bytesRead);
+                        if (count == 0)
+                            break;
+                        bytesRead += count;
+                    }
+                }
+
+                bool complete;
+                byte[] xmlPrefix = DecryptVanillaSave(prefix, bytesRead);
+                if (SaveInfoXmlMetadataReader.TryReadStreaming(xmlPrefix, bytesRead, info, out complete, out error) && complete)
+                    return info;
+            }
+
+            byte[] xml = DecryptVanillaSave(File.ReadAllBytes(fullPath));
+            if (!SaveInfoXmlMetadataReader.TryReadDom(xml, info, out error))
+                MMLog.WriteError("Failed to read SaveInfo from XML: " + error);
+
+            return info;
         }
 
         internal static SaveInfo ReadVanillaSaveInfoFromEncryptedBytes(byte[] encryptedData)
@@ -1245,14 +1274,19 @@ namespace ShelteredAPI.Saves
             if (encryptedData == null || encryptedData.Length == 0)
                 return encryptedData;
             
+            return DecryptVanillaSave(encryptedData, encryptedData.Length);
+        }
+
+        private static byte[] DecryptVanillaSave(byte[] encryptedData, int length)
+        {
             // XOR keys from PlatformSave_PC
             byte[] xorKey = new byte[] { 172, 242, 115, 58, 254, 222, 170, 33, 48, 13, 167, 21, 139, 109, 74, 186, 171 };
             byte[] xorOrder = new byte[] { 0, 2, 4, 1, 6, 15, 13, 16, 8, 3, 12, 10, 5, 9, 11, 7, 14 };
             
-            byte[] decrypted = new byte[encryptedData.Length];
+            byte[] decrypted = new byte[length];
             int keyIndex = 0;
             
-            for (int i = 0; i < encryptedData.Length; i++)
+            for (int i = 0; i < length; i++)
             {
                 decrypted[i] = (byte)(encryptedData[i] ^ xorKey[xorOrder[keyIndex++]]);
                 if (keyIndex >= xorOrder.Length)

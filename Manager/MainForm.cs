@@ -1206,19 +1206,7 @@ namespace Manager
                     if (!Directory.Exists(binDir)) Directory.CreateDirectory(binDir);
                     
                     var iniPath = Path.Combine(binDir, "mod_manager.ini");
-                    var launchSettings = new Dictionary<string, string>
-                    {
-                        { "GamePath", _settings.GamePath ?? string.Empty },
-                        { "DarkMode", _settings.DarkMode.ToString() },
-                        { "DevMode", _settings.DevMode.ToString() },
-                        { "LogLevel", _settings.LogLevel ?? "Info" },
-                        { "DebugLogScope", _settings.DebugLogScope ?? AppSettings.DebugLogScopeMod },
-                        { "AutoCondenseSaves", _settings.AutoCondenseSaves ?? "ask" },
-                        { "SaveBackupRetention", AppSettings.FormatSaveBackupRetention(_settings.SaveBackupRetention) },
-                        { "IgnoreOrderChecks", _settings.IgnoreOrderChecks.ToString() },
-                        { "AutoLoadSaveSlot", _settings.AutoLoadSaveSlot.ToString() }
-                    };
-                    _settingsService.WriteLaunchSettings(iniPath, launchSettings);
+                    _settingsService.WriteGameLaunchSettings(iniPath, _settings);
                 }
                 catch { }
 

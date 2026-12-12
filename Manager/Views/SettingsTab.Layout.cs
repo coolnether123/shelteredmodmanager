@@ -40,6 +40,7 @@ namespace Manager.Views
 
                 y = LayoutAppearanceSection(x, y);
                 y = LayoutSavesSection(x, y);
+                y = LayoutPerformanceSection(x, y);
                 y = LayoutNexusSection(x, y, contentWidth);
                 y = LayoutRuntimeFeaturesSection(x, y, contentWidth);
                 y = LayoutDeveloperSection(x, y);
@@ -98,6 +99,15 @@ namespace Manager.Views
             if (_hasImportedFolders)
                 y = Place(_tidyOldInstallButton, x, y, 8);
             return y + 12;
+        }
+
+        private int LayoutPerformanceSection(int x, int y)
+        {
+            y = Place(_performanceLabel, x, y, 12);
+            int inset = x + 10;
+            y = Place(_enableVanillaPerfFixesCheckBox, inset, y, 8);
+            y = Place(_skipIntroLogosCheckBox, inset, y, 8);
+            return Place(_fastLoadingTransitionsCheckBox, inset, y, SettingsTabLayout.SectionGap);
         }
 
         private int LayoutNexusSection(int x, int y, int contentWidth)
