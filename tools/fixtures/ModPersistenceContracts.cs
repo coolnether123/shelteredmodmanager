@@ -168,6 +168,17 @@ public static class ModPersistenceContracts
         string afterFailure = File.ReadAllText(file);
         Check(afterFailure.Contains("123") && afterFailure.Contains("321") && afterFailure.Contains("456") &&
             !afterFailure.Contains("999"), "failed startup keeps its old data and leaves successful siblings registered");
+        var store = new ModPersistenceStore("broken.mod");
+        string broken = store.GetCurrentFilePath(root);
+        Directory.CreateDirectory(Path.GetDirectoryName(broken));
+        File.WriteAllText(broken, "{incomplete");
+        string update = store.Serialize(new Dictionary<string, object> { { "data", new Data() } }, null);
+        bool reportedIoFailure = false;
+        try { store.Write(root, update, true); }
+        catch (IOException error) { reportedIoFailure = error.Message.Contains("Could not preserve older data"); }
+        catch (Exception error) { Console.WriteLine("Wrong persistence error type: " + error.GetType().FullName); }
+        Check(reportedIoFailure && File.ReadAllText(broken) == "{incomplete",
+            "corrupt prior data reports a game-runtime-compatible I/O error without overwriting the file");
         Console.WriteLine("Persistence contracts: " + _checks + " passed, 0 failed.");
     }
 

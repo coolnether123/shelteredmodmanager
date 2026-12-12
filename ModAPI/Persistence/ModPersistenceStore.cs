@@ -55,12 +55,12 @@ namespace ModAPI.Persistence
                 if (previous != null)
                 {
                     if (previous.DeserializeError != null)
-                        throw new InvalidDataException("Could not preserve older data: " + previous.DeserializeError);
+                        throw new IOException("Could not preserve older data: " + previous.DeserializeError);
 
                     string error;
                     var data = DeserializeContainer(json, out error);
                     if (error != null)
-                        throw new InvalidDataException(error);
+                        throw new IOException(error);
 
                     var registered = new HashSet<string>(StringComparer.Ordinal);
                     foreach (ModDataEntry entry in data.entries)
