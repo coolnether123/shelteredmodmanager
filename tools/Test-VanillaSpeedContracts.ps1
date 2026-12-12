@@ -24,7 +24,7 @@ try {
     # SettingsService and SettingsTab use the location of the loaded Manager assembly.
     Copy-Item -LiteralPath $manager, $api, $modApi, $harmony -Destination $work
     $output = Join-Path $work 'VanillaSpeedContracts.exe'
-    & $compiler /nologo /target:exe /out:$output "/r:$manager" /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll (Join-Path $PSScriptRoot 'VanillaSpeedContractsHarness.cs')
+    & $compiler /nologo /target:exe /out:$output "/r:$manager" "/r:$harmony" /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll (Join-Path $PSScriptRoot 'VanillaSpeedContractsHarness.cs')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     $harnessArgs = @()

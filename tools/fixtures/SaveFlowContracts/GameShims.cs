@@ -255,6 +255,7 @@ namespace ModAPI.Harmony
         public static string RetentionSetting { get; set; } = "10";
         public static string ReadManagerString(string key, string fallback) => key == "SaveBackupRetention" ? RetentionSetting : fallback;
         public static int ReadManagerInt(string key, int fallback) => fallback;
+        public static bool ReadManagerBool(string key, bool fallback) => fallback;
     }
 }
 

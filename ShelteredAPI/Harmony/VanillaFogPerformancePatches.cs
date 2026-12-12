@@ -91,6 +91,16 @@ namespace ShelteredAPI.Harmony
                 if (!VanillaPerfSettings.EnableVanillaPerfFixes)
                     return instructions;
 
+                bool patched;
+                return RewriteFogCapture(instructions, generator, out patched);
+            }
+
+            internal static List<CodeInstruction> RewriteFogCapture(
+                IEnumerable<CodeInstruction> instructions,
+                ILGenerator generator,
+                out bool patched)
+            {
+                patched = false;
                 var code = new List<CodeInstruction>(instructions);
                 MethodInfo getActive = AccessTools.PropertyGetter(typeof(RenderTexture), "active");
                 MethodInfo setActive = AccessTools.PropertySetter(typeof(RenderTexture), "active");
@@ -98,9 +108,9 @@ namespace ShelteredAPI.Harmony
                 int start = code.FindIndex(instruction => instruction.Calls(getActive));
                 int end = code.FindIndex(instruction => instruction.Calls(encode));
                 if (start < 0 || end <= start || end + 1 >= code.Count ||
-                    !MatchesFogCapture(code.GetRange(start, end - start + 1), setActive, encode))
+                    !MatchesFogCapture(code.GetRange(start, end - start + 1), getActive, setActive, encode))
                 {
-                    MMLog.WarnOnce("VanillaFogSaveCapture", "The fog capture code changed. Using the game's original save path.");
+                    MMLog.WarnOnce("VanillaFogSaveCapture", "The fog capture code changed or contains another patch. Using the game's original save path.");
                     return code;
                 }
 
@@ -124,21 +134,112 @@ namespace ShelteredAPI.Harmony
                     new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(SaveCapture), "EncodeCurrentFog")),
                     new CodeInstruction(OpCodes.Br, resume)
                 });
+                patched = true;
                 return code;
             }
 
-            private static bool MatchesFogCapture(List<CodeInstruction> capture, MethodInfo setActive, MethodInfo encode)
+            private static bool MatchesFogCapture(List<CodeInstruction> capture, MethodInfo getActive, MethodInfo setActive, MethodInfo encode)
             {
-                if (capture.Any(instruction => instruction.blocks.Count != 0) ||
+                if (capture == null || capture.Count < 6 ||
+                    capture.Any(instruction => instruction.blocks.Count != 0) ||
                     capture.Skip(1).Any(instruction => instruction.labels.Count != 0))
                     return false;
 
-                var textureConstructor = AccessTools.Constructor(typeof(Texture2D), new[] { typeof(int), typeof(int) });
-                var readPixels = AccessTools.Method(typeof(Texture2D), "ReadPixels", new[] { typeof(Rect), typeof(int), typeof(int) });
-                var apply = AccessTools.Method(typeof(Texture2D), "Apply", Type.EmptyTypes);
-                var operations = capture.Select(instruction => instruction.operand as MethodBase).Where(method =>
-                    method != null && (method.Equals(setActive) || method.DeclaringType == typeof(Texture2D)));
-                return operations.SequenceEqual(new MethodBase[] { setActive, textureConstructor, readPixels, apply, setActive, encode });
+                FieldInfo fogRenderTextureField = AccessTools.Field(typeof(ExpeditionMap), "m_fogRenderTexture");
+                ConstructorInfo textureConstructor = AccessTools.Constructor(typeof(Texture2D), new[] { typeof(int), typeof(int) });
+                ConstructorInfo rectConstructor = AccessTools.Constructor(typeof(Rect), new[] { typeof(float), typeof(float), typeof(float), typeof(float) });
+                MethodInfo readPixels = AccessTools.Method(typeof(Texture2D), "ReadPixels", new[] { typeof(Rect), typeof(int), typeof(int) });
+                MethodInfo apply = AccessTools.Method(typeof(Texture2D), "Apply", Type.EmptyTypes);
+
+                var observedCalls = new List<MethodBase>();
+                for (int i = 0; i < capture.Count; i++)
+                {
+                    CodeInstruction instruction = capture[i];
+                    OpCode op = instruction.opcode;
+
+                    if (op == OpCodes.Call || op == OpCodes.Callvirt || op == OpCodes.Newobj)
+                    {
+                        var method = instruction.operand as MethodBase;
+                        if (method == null)
+                            return false;
+
+                        if (IsRenderTextureDimensionGetter(method) || method.Equals(rectConstructor))
+                            continue;
+
+                        if (method.Equals(getActive) ||
+                            method.Equals(setActive) ||
+                            method.Equals(textureConstructor) ||
+                            method.Equals(readPixels) ||
+                            method.Equals(apply) ||
+                            method.Equals(encode))
+                        {
+                            observedCalls.Add(method);
+                            continue;
+                        }
+
+                        // Reject any foreign/mod helper call inside the replaced block.
+                        return false;
+                    }
+
+                    if (op == OpCodes.Ldfld)
+                    {
+                        if (!Equals(instruction.operand, fogRenderTextureField))
+                            return false;
+                        continue;
+                    }
+
+                    if (IsAllowedFogCaptureOpcode(instruction))
+                        continue;
+
+                    // Reject any unrecognized instruction (branches, field writes, Calli, etc.).
+                    return false;
+                }
+
+                return observedCalls.SequenceEqual(new MethodBase[]
+                {
+                    getActive,
+                    setActive,
+                    textureConstructor,
+                    readPixels,
+                    apply,
+                    setActive,
+                    encode
+                });
+            }
+
+            private static bool IsRenderTextureDimensionGetter(MethodBase method)
+            {
+                if (method == null || (method.Name != "get_width" && method.Name != "get_height"))
+                    return false;
+
+                Type declaring = method.DeclaringType;
+                return declaring == typeof(RenderTexture) || declaring == typeof(Texture);
+            }
+
+            private static bool IsAllowedFogCaptureOpcode(CodeInstruction instruction)
+            {
+                OpCode op = instruction.opcode;
+                if (op == OpCodes.Nop || op == OpCodes.Dup || op == OpCodes.Conv_R4 ||
+                    op == OpCodes.Ldarg_0 ||
+                    op == OpCodes.Ldloc_0 || op == OpCodes.Ldloc_1 || op == OpCodes.Ldloc_2 || op == OpCodes.Ldloc_3 ||
+                    op == OpCodes.Ldloc_S || op == OpCodes.Ldloc ||
+                    op == OpCodes.Stloc_0 || op == OpCodes.Stloc_1 || op == OpCodes.Stloc_2 || op == OpCodes.Stloc_3 ||
+                    op == OpCodes.Stloc_S || op == OpCodes.Stloc ||
+                    op == OpCodes.Ldc_I4_0)
+                    return true;
+
+                if ((op == OpCodes.Ldc_I4 || op == OpCodes.Ldc_I4_S) &&
+                    instruction.operand != null && Convert.ToInt32(instruction.operand) == 0)
+                    return true;
+
+                if (op == OpCodes.Ldc_R4 && instruction.operand is float && (float)instruction.operand == 0f)
+                    return true;
+
+                if ((op == OpCodes.Ldarg || op == OpCodes.Ldarg_S) &&
+                    instruction.operand != null && Convert.ToInt32(instruction.operand) == 0)
+                    return true;
+
+                return false;
             }
 
             private static byte[] EncodeCurrentFog(RenderTexture source)

@@ -9,7 +9,7 @@ using UnityEngine;
 namespace ShelteredAPI.Harmony
 {
     [PatchPolicy(PatchDomain.SaveFlow, "VanillaFastLoadingTransitions",
-        TargetBehavior = "Shorten loading fades and post-scene waits while running the normal completion handlers.",
+        TargetBehavior = "Shorten loading fades and remove the fixed LoadingLevel start delay while running normal completion handlers.",
         FailureMode = "Transitions retain their normal timing.",
         RollbackStrategy = "Turn off FastLoadingTransitions.",
         StartupTiming = PatchStartupTiming.SaveFlowCritical, IsOptional = true)]
@@ -74,16 +74,6 @@ namespace ShelteredAPI.Harmony
             {
                 if (VanillaPerfSettings.FastLoadingTransitions && ___m_loadTime > 0f)
                     ___m_loadTime = Math.Max(Time.realtimeSinceStartup, float.Epsilon);
-            }
-        }
-
-        [HarmonyPatch(typeof(SaveManager), "Update_Transitioning")]
-        internal static class SaveLoadFrameDelay
-        {
-            private static void Prefix(ref int ___m_framesUntilLoad)
-            {
-                if (VanillaPerfSettings.FastLoadingTransitions && ___m_framesUntilLoad > 0)
-                    ___m_framesUntilLoad = Math.Min(___m_framesUntilLoad, VanillaPerfSettings.FastLoadingFrameWait);
             }
         }
     }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Xml;
 using ShelteredAPI.Harmony;
 
@@ -15,19 +16,128 @@ namespace ShelteredAPI.Saves
             "rainDifficulty", "resourcesDifficulty", "breachDifficulty", "factionDifficulty", "moodDifficulty"
         };
 
+        /// <summary>
+        /// Validates the entire XML document to EOF and extracts SaveInfo metadata.
+        /// Never stops early at &lt;/SaveInfo&gt;, so truncated bodies fail validation cleanly.
+        /// </summary>
         internal static bool TryRead(byte[] xmlBytes, SaveInfo target, out string error)
         {
-            bool complete;
-            if (xmlBytes != null && VanillaPerfSettings.EnableVanillaPerfFixes &&
-                TryReadStreaming(xmlBytes, xmlBytes.Length, target, out complete, out error) && complete)
-                return true;
+            if (VanillaPerfSettings.EnableVanillaPerfFixes)
+                return TryReadValidatedStreaming(xmlBytes, target, out error);
 
             return TryReadDom(xmlBytes, target, out error);
         }
 
-        internal static bool TryReadStreaming(byte[] xmlBytes, int length, SaveInfo target,
-            out bool foundCompleteSaveInfo, out string error)
+        /// <summary>
+        /// Forward-only validated reader that checks full-document XML well-formedness
+        /// without allocating an XmlDocument DOM.
+        /// </summary>
+        internal static bool TryReadValidatedStreaming(byte[] xmlBytes, SaveInfo target, out string error)
         {
+            error = null;
+            if (target == null)
+            {
+                error = "Target SaveInfo was null.";
+                return false;
+            }
+
+            if (xmlBytes == null || xmlBytes.Length == 0)
+            {
+                error = "XML payload was empty.";
+                return false;
+            }
+
+            try
+            {
+                var values = new Dictionary<string, string>(StringComparer.Ordinal);
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                var activeNames = new List<string>();
+                var activeDepths = new List<int>();
+                var activeTexts = new List<StringBuilder>();
+                bool sawRoot = false;
+
+                using (var stream = new MemoryStream(xmlBytes, 0, xmlBytes.Length, false))
+                using (var reader = CreateReader(stream))
+                {
+                    while (reader.Read())
+                    {
+                        if (reader.NodeType == XmlNodeType.Element)
+                        {
+                            sawRoot = true;
+                            if (MetadataNames.Contains(reader.Name) && seen.Add(reader.Name))
+                            {
+                                if (reader.IsEmptyElement)
+                                {
+                                    values.Add(reader.Name, string.Empty);
+                                }
+                                else
+                                {
+                                    activeNames.Add(reader.Name);
+                                    activeDepths.Add(reader.Depth);
+                                    activeTexts.Add(new StringBuilder());
+                                }
+                            }
+                        }
+                        else if (activeNames.Count > 0)
+                        {
+                            if (reader.NodeType == XmlNodeType.EndElement)
+                            {
+                                int top = activeDepths.Count - 1;
+                                if (activeDepths[top] == reader.Depth)
+                                {
+                                    values.Add(activeNames[top], activeTexts[top].ToString());
+                                    activeNames.RemoveAt(top);
+                                    activeDepths.RemoveAt(top);
+                                    activeTexts.RemoveAt(top);
+                                }
+                            }
+                            else if (reader.NodeType == XmlNodeType.Text ||
+                                     reader.NodeType == XmlNodeType.CDATA ||
+                                     reader.NodeType == XmlNodeType.Whitespace ||
+                                     reader.NodeType == XmlNodeType.SignificantWhitespace)
+                            {
+                                string text = reader.Value;
+                                for (int i = 0; i < activeTexts.Count; i++)
+                                    activeTexts[i].Append(text);
+                            }
+                        }
+                    }
+                }
+
+                if (!sawRoot)
+                {
+                    error = "Root element is missing.";
+                    return false;
+                }
+
+                ReadFields(target, name =>
+                {
+                    string value;
+                    return values.TryGetValue(name, out value) ? value : null;
+                });
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Preview-only reader for a file prefix (never used for save validation or mirror import).
+        /// Stops at &lt;/SaveInfo&gt; only when every metadata field is present in the header.
+        /// Callers must pair this with whole-file validation or tail verification for truncated saves.
+        /// </summary>
+        internal static bool TryReadHeaderPreview(
+            byte[] xmlBytes,
+            int length,
+            SaveInfo target,
+            out string rootElementName,
+            out bool foundCompleteSaveInfo,
+            out string error)
+        {
+            rootElementName = null;
             foundCompleteSaveInfo = false;
             error = null;
             if (target == null || xmlBytes == null || length <= 0 || length > xmlBytes.Length)
@@ -45,15 +155,14 @@ namespace ShelteredAPI.Saves
                     if (reader.MoveToContent() != XmlNodeType.Element)
                         return true;
 
-                    bool headerIsRoot = reader.Name == "SaveInfo";
+                    rootElementName = reader.Name;
+                    bool headerIsRoot = rootElementName == "SaveInfo";
                     if (!headerIsRoot &&
-                        (MetadataNames.Contains(reader.Name) || reader.IsEmptyElement || !reader.Read() ||
+                        (MetadataNames.Contains(rootElementName) || reader.IsEmptyElement || !reader.Read() ||
                          reader.MoveToContent() != XmlNodeType.Element ||
                          reader.Depth != 1 || reader.Name != "SaveInfo"))
                         return true;
 
-                    // The legacy reader uses the first match across the entire document.
-                    // For vanilla saves the header comes first, but missing values may appear later.
                     var values = new Dictionary<string, string>(StringComparer.Ordinal);
                     if (!reader.IsEmptyElement)
                     {
@@ -90,6 +199,11 @@ namespace ShelteredAPI.Saves
                 }
             }
             catch (XmlException ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+            catch (DecoderFallbackException ex)
             {
                 error = ex.Message;
                 return false;

@@ -27,10 +27,15 @@ namespace ShelteredAPI.Harmony
 
         private static void Postfix()
         {
-            TryClampIfPresent();
+            TryClampIfPresent(true);
         }
 
         internal static void TryClampIfPresent()
+        {
+            TryClampIfPresent(false);
+        }
+
+        internal static void TryClampIfPresent(bool warnOnFailure)
         {
             if (!VanillaPerfSettings.EnableVanillaPerfFixes || AccessTools.TypeByName("EOSManager") == null ||
                 string.Equals(HarmonyBootstrap.ReadManagerString("DebugLogScope", "Mod"), "All", StringComparison.OrdinalIgnoreCase))
@@ -42,16 +47,37 @@ namespace ShelteredAPI.Harmony
                 Type category = AccessTools.TypeByName("Epic.OnlineServices.Logging.LogCategory");
                 Type level = AccessTools.TypeByName("Epic.OnlineServices.Logging.LogLevel");
                 if (logging == null || category == null || level == null)
+                {
+                    if (warnOnFailure)
+                        MMLog.WarnOnce("VanillaEosLogClamp.MissingTypes", "Could not reduce Epic log verbosity: EOS logging types were unavailable.");
                     return;
+                }
 
                 MethodInfo setLevel = AccessTools.Method(logging, "SetLogLevel", new[] { category, level });
-                if (setLevel != null)
-                    setLevel.Invoke(null, new[] { Enum.Parse(category, "AllCategories"), Enum.Parse(level, "Error") });
+                if (setLevel == null)
+                {
+                    if (warnOnFailure)
+                        MMLog.WarnOnce("VanillaEosLogClamp.MissingMethod", "Could not reduce Epic log verbosity: SetLogLevel method was unavailable.");
+                    return;
+                }
+
+                object result = setLevel.Invoke(null, new[] { Enum.Parse(category, "AllCategories"), Enum.Parse(level, "Error") });
+                if (warnOnFailure && !IsSuccessResult(result))
+                {
+                    MMLog.WarnOnce(
+                        "VanillaEosLogClamp.Result",
+                        "Epic log level clamp returned " + (result == null ? "<null>" : result.ToString()) + ".");
+                }
             }
             catch (Exception ex)
             {
                 MMLog.WarnOnce("VanillaEosLogClamp", "Could not reduce Epic log verbosity: " + ex.Message);
             }
+        }
+
+        internal static bool IsSuccessResult(object result)
+        {
+            return result != null && string.Equals(result.ToString(), "Success", StringComparison.Ordinal);
         }
     }
 }

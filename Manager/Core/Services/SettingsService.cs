@@ -192,11 +192,11 @@ namespace Manager.Core.Services
 
             string performanceSetting;
             bool performanceValue;
-            if (raw.TryGetValue("EnableVanillaPerfFixes", out performanceSetting) && bool.TryParse(performanceSetting, out performanceValue))
+            if (raw.TryGetValue("EnableVanillaPerfFixes", out performanceSetting) && TryParseManagerBool(performanceSetting, out performanceValue))
                 settings.EnableVanillaPerfFixes = performanceValue;
-            if (raw.TryGetValue("SkipIntroLogos", out performanceSetting) && bool.TryParse(performanceSetting, out performanceValue))
+            if (raw.TryGetValue("SkipIntroLogos", out performanceSetting) && TryParseManagerBool(performanceSetting, out performanceValue))
                 settings.SkipIntroLogos = performanceValue;
-            if (raw.TryGetValue("FastLoadingTransitions", out performanceSetting) && bool.TryParse(performanceSetting, out performanceValue))
+            if (raw.TryGetValue("FastLoadingTransitions", out performanceSetting) && TryParseManagerBool(performanceSetting, out performanceValue))
                 settings.FastLoadingTransitions = performanceValue;
 
             string apiVersion;
@@ -439,14 +439,36 @@ namespace Manager.Core.Services
             };
             WritePerformanceSettings(data, settings);
 
-            // The frame wait can be set directly in the game's INI.
-            const string frameWait = "FastLoadingFrameWait";
-            string value;
-            if (ReadIniFile(iniPath).TryGetValue(frameWait, out value) ||
-                ReadIniFile().TryGetValue(frameWait, out value))
-                data[frameWait] = value;
-
             WriteLaunchSettings(iniPath, data);
+        }
+
+        internal static bool TryParseManagerBool(string raw, out bool value)
+        {
+            value = false;
+            if (string.IsNullOrEmpty(raw))
+                return false;
+
+            string trimmed = raw.Trim();
+            if (trimmed.Length == 0)
+                return false;
+
+            if (bool.TryParse(trimmed, out value))
+                return true;
+
+            string lower = trimmed.ToLowerInvariant();
+            if (lower == "1" || lower == "yes" || lower == "y" || lower == "on" || lower == "true")
+            {
+                value = true;
+                return true;
+            }
+
+            if (lower == "0" || lower == "no" || lower == "n" || lower == "off" || lower == "false")
+            {
+                value = false;
+                return true;
+            }
+
+            return false;
         }
 
         private static void WritePerformanceSettings(Dictionary<string, string> data, AppSettings settings)

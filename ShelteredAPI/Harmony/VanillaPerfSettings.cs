@@ -19,10 +19,5 @@ namespace ShelteredAPI.Harmony
         {
             get { return HarmonyBootstrap.ReadManagerBool("FastLoadingTransitions", false); }
         }
-
-        internal static int FastLoadingFrameWait
-        {
-            get { return Math.Max(1, Math.Min(20, HarmonyBootstrap.ReadManagerInt("FastLoadingFrameWait", 2))); }
-        }
     }
 }

@@ -1178,6 +1178,39 @@ namespace Manager
             }
         }
 
+        internal static bool TryWriteGameLaunchSettings(SettingsService settingsService, string gamePath, AppSettings settings, out string error)
+        {
+            error = null;
+            if (settingsService == null || settings == null || string.IsNullOrEmpty(gamePath))
+            {
+                error = "Game path or settings service is unavailable.";
+                return false;
+            }
+
+            try
+            {
+                var gameDir = Path.GetDirectoryName(gamePath);
+                if (string.IsNullOrEmpty(gameDir))
+                {
+                    error = "Could not determine the game folder.";
+                    return false;
+                }
+
+                var binDir = Path.Combine(Path.Combine(gameDir, "SMM"), "bin");
+                if (!Directory.Exists(binDir))
+                    Directory.CreateDirectory(binDir);
+
+                var iniPath = Path.Combine(binDir, "mod_manager.ini");
+                settingsService.WriteGameLaunchSettings(iniPath, settings);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
         private void LaunchWithMods(ManagerTiming.Span timing = null)
         {
             if (CheckGameRunning())
@@ -1198,17 +1231,17 @@ namespace Manager
 
             try
             {
-                try
+                string launchSettingsError;
+                if (!TryWriteGameLaunchSettings(_settingsService, _settings.GamePath, _settings, out launchSettingsError))
                 {
-                    var gameDir = Path.GetDirectoryName(_settings.GamePath);
-                    var smmDir = Path.Combine(gameDir, "SMM");
-                    var binDir = Path.Combine(smmDir, "bin");
-                    if (!Directory.Exists(binDir)) Directory.CreateDirectory(binDir);
-                    
-                    var iniPath = Path.Combine(binDir, "mod_manager.ini");
-                    _settingsService.WriteGameLaunchSettings(iniPath, _settings);
+                    _gameSetupTab.Log("Failed to save game launch settings: " + launchSettingsError);
+                    MessageBox.Show(
+                        "Could not save your launch settings before starting Sheltered, so the launch was stopped to avoid running with outdated settings.\n\n" + launchSettingsError,
+                        "Launch Settings Error",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error);
+                    return;
                 }
-                catch { }
 
                 if (!_settings.IgnoreOrderChecks)
                 {

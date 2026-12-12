@@ -856,23 +856,37 @@ namespace ShelteredAPI.Saves
             string error;
             if (useStreamingHeader)
             {
-                var prefix = new byte[VanillaHeaderPrefixBytes];
-                int bytesRead = 0;
                 using (var file = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
-                    while (bytesRead < prefix.Length)
+                    long fileLength = file.Length;
+                    if (fileLength <= VanillaHeaderPrefixBytes)
                     {
-                        int count = file.Read(prefix, bytesRead, prefix.Length - bytesRead);
-                        if (count == 0)
-                            break;
-                        bytesRead += count;
+                        byte[] whole = new byte[(int)fileLength];
+                        int wholeRead = ReadExact(file, whole, whole.Length);
+                        byte[] wholeXml = DecryptVanillaSave(whole, wholeRead, 0);
+                        if (!SaveInfoXmlMetadataReader.TryReadValidatedStreaming(wholeXml, info, out error))
+                            MMLog.WriteError("Failed to read SaveInfo from XML: " + error);
+                        return info;
+                    }
+
+                    var prefix = new byte[VanillaHeaderPrefixBytes];
+                    int bytesRead = ReadExact(file, prefix, prefix.Length);
+                    byte[] xmlPrefix = DecryptVanillaSave(prefix, bytesRead, 0);
+                    string rootElementName;
+                    bool complete;
+                    var preview = new SaveInfo();
+                    if (SaveInfoXmlMetadataReader.TryReadHeaderPreview(xmlPrefix, bytesRead, preview, out rootElementName, out complete, out error)
+                        && complete
+                        && HasClosingRootTag(file, fileLength, rootElementName))
+                    {
+                        return preview;
                     }
                 }
 
-                bool complete;
-                byte[] xmlPrefix = DecryptVanillaSave(prefix, bytesRead);
-                if (SaveInfoXmlMetadataReader.TryReadStreaming(xmlPrefix, bytesRead, info, out complete, out error) && complete)
-                    return info;
+                byte[] fullXml = DecryptVanillaSave(File.ReadAllBytes(fullPath));
+                if (!SaveInfoXmlMetadataReader.TryReadValidatedStreaming(fullXml, info, out error))
+                    MMLog.WriteError("Failed to read SaveInfo from XML: " + error);
+                return info;
             }
 
             byte[] xml = DecryptVanillaSave(File.ReadAllBytes(fullPath));
@@ -880,6 +894,38 @@ namespace ShelteredAPI.Saves
                 MMLog.WriteError("Failed to read SaveInfo from XML: " + error);
 
             return info;
+        }
+
+        private static int ReadExact(FileStream file, byte[] buffer, int count)
+        {
+            int total = 0;
+            while (total < count)
+            {
+                int read = file.Read(buffer, total, count - total);
+                if (read == 0)
+                    break;
+                total += read;
+            }
+            return total;
+        }
+
+        private static bool HasClosingRootTag(FileStream file, long fileLength, string rootElementName)
+        {
+            if (file == null || string.IsNullOrEmpty(rootElementName) || fileLength <= 0)
+                return false;
+
+            const int tailWindowBytes = 128;
+            long tailStart = Math.Max(0L, fileLength - tailWindowBytes);
+            int toRead = (int)(fileLength - tailStart);
+            var tailEncrypted = new byte[toRead];
+            file.Seek(tailStart, SeekOrigin.Begin);
+            int bytesRead = ReadExact(file, tailEncrypted, toRead);
+            if (bytesRead <= 0)
+                return false;
+
+            byte[] tailDecrypted = DecryptVanillaSave(tailEncrypted, bytesRead, (int)(tailStart % 17));
+            string tailText = System.Text.Encoding.UTF8.GetString(tailDecrypted).TrimEnd(' ', '\t', '\r', '\n', '\0');
+            return tailText.EndsWith("</" + rootElementName + ">", StringComparison.Ordinal);
         }
 
         internal static SaveInfo ReadVanillaSaveInfoFromEncryptedBytes(byte[] encryptedData)
@@ -1279,20 +1325,27 @@ namespace ShelteredAPI.Saves
 
         private static byte[] DecryptVanillaSave(byte[] encryptedData, int length)
         {
+            return DecryptVanillaSave(encryptedData, length, 0);
+        }
+
+        private static byte[] DecryptVanillaSave(byte[] encryptedData, int length, int keyOffset)
+        {
             // XOR keys from PlatformSave_PC
             byte[] xorKey = new byte[] { 172, 242, 115, 58, 254, 222, 170, 33, 48, 13, 167, 21, 139, 109, 74, 186, 171 };
             byte[] xorOrder = new byte[] { 0, 2, 4, 1, 6, 15, 13, 16, 8, 3, 12, 10, 5, 9, 11, 7, 14 };
-            
+
             byte[] decrypted = new byte[length];
-            int keyIndex = 0;
-            
+            int keyIndex = keyOffset % xorOrder.Length;
+            if (keyIndex < 0)
+                keyIndex += xorOrder.Length;
+
             for (int i = 0; i < length; i++)
             {
                 decrypted[i] = (byte)(encryptedData[i] ^ xorKey[xorOrder[keyIndex++]]);
                 if (keyIndex >= xorOrder.Length)
                     keyIndex = 0;
             }
-            
+
             return decrypted;
         }
 

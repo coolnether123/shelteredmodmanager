@@ -10,14 +10,21 @@ $compiler = 'C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Cur
 $smm = Join-Path ([IO.Path]::GetFullPath($OutputDirectory)) 'game\SMM'
 New-Item -ItemType Directory -Path $smm -Force | Out-Null
 
-# Execute the Play handler's actual write without starting WinForms or the game.
+# Execute the Play handler's actual launch-settings write without starting WinForms or the game.
 $source = Get-Content -LiteralPath (Join-Path $RepoRoot 'Manager\MainForm.cs') -Raw
 $launch = $source.Substring($source.IndexOf('private void LaunchWithMods('))
-$start = $launch.IndexOf('var gameDir = Path.GetDirectoryName(_settings.GamePath);')
-$end = $launch.LastIndexOf('}', $launch.IndexOf('catch { }', $start))
-$block = $launch.Substring($start, $end - $start).Trim()
+if ($launch.IndexOf('TryWriteGameLaunchSettings(_settingsService, _settings.GamePath, _settings, out') -lt 0) {
+    throw 'LaunchWithMods must route launch-INI writes through TryWriteGameLaunchSettings.'
+}
+$helperStart = $source.IndexOf('internal static bool TryWriteGameLaunchSettings(')
+$helperEnd = $source.IndexOf('private void LaunchWithMods(', $helperStart)
+if ($helperStart -lt 0 -or $helperEnd -le $helperStart) {
+    throw 'Could not locate TryWriteGameLaunchSettings in Manager\MainForm.cs.'
+}
+$helper = $source.Substring($helperStart, $helperEnd - $helperStart).Trim()
 $fixture = Join-Path $smm 'LaunchWrite.cs'
 @"
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -26,9 +33,13 @@ using Manager.Core.Services;
 
 internal static partial class ManagerLaunchSettingsFixture
 {
+    $helper
+
     private static void WriteLaunchSettings(SettingsService _settingsService, AppSettings _settings)
     {
-        $block
+        string error;
+        if (!TryWriteGameLaunchSettings(_settingsService, _settings.GamePath, _settings, out error))
+            throw new InvalidOperationException("TryWriteGameLaunchSettings failed: " + error);
     }
 }
 "@ | Set-Content -LiteralPath $fixture -Encoding UTF8

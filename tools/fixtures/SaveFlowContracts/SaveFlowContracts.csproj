@@ -18,6 +18,7 @@
     <Compile Include="$(RepoRoot)\ModAPI\Persistence\PersistenceFieldGraphSerializer.cs" Link="Repo\PersistenceFieldGraphSerializer.cs" />
     <Compile Include="$(RepoRoot)\ModAPI\Persistence\SaveSystemImpl.cs" Link="Repo\SaveSystemImpl.cs" />
 
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Harmony\VanillaPerfSettings.cs" Link="Repo\VanillaPerfSettings.cs" />
     <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\CRC32.cs" Link="Repo\CRC32.cs" />
     <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\DirectoryProvider.cs" Link="Repo\DirectoryProvider.cs" />
     <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\Events.cs" Link="Repo\Events.cs" />
