@@ -36,6 +36,7 @@
     <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\Runtime\SaveStorageRouter.cs" Link="Repo\SaveStorageRouter.cs" />
     <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\Runtime\VanillaSaveRouting.cs" Link="Repo\VanillaSaveRouting.cs" />
     <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\Runtime\PlatformSaveOperationService.cs" Link="Repo\PlatformSaveOperationService.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\Runtime\PlatformLoadOperationService.cs" Link="Repo\PlatformLoadOperationService.cs" />
     <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\Paging\SlotPagingScope.cs" Link="Repo\SlotPagingScope.cs" />
     <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\SaveBackups\DurableFileWriter.cs" Link="Repo\DurableFileWriter.cs" />
     <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\SaveBackups\SaveBackupBlobCodec.cs" Link="Repo\SaveBackupBlobCodec.cs" />

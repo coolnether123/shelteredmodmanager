@@ -103,6 +103,14 @@ public class GameTime
 }
 public class PlatformSave_Base
 {
+    public virtual bool PlatformLoad(SaveManager.SaveType type) => false;
+
+    public virtual bool PlatformGetLoadedData(out byte[] data)
+    {
+        data = null;
+        return false;
+    }
+
     public Dictionary<SaveManager.SaveType, byte[]> SavedVanilla = new Dictionary<SaveManager.SaveType, byte[]>();
     public virtual bool PlatformSave(SaveManager.SaveType type, byte[] data)
     {

@@ -284,21 +284,22 @@ namespace ShelteredAPI.Saves.Backups
             if (!repository.RestoreSnapshot(snapshot.Ref.ManifestPath, destination, out error))
                 return false;
 
-            snapshot.ScenarioId = destination.ScenarioId;
-            snapshot.AbsoluteSlot = destination.AbsoluteSlot;
-            if (currentEntry != null)
+            SaveRegistryCore registry = SaveStorageRouter.GetRegistry(destination.ScenarioId);
+            registry.InvalidateCache();
+            SaveEntry restoredEntry = registry.GetSaveBySlot(destination.AbsoluteSlot);
+            string slotRoot = DirectoryProvider.SlotRoot(destination.ScenarioId, destination.AbsoluteSlot, false);
+            string restoredLineageId = SaveBackupLineageStore.TryReadCustomLineageId(slotRoot);
+            if (restoredEntry == null || !string.Equals(
+                restoredLineageId, destination.ExpectedLineageId, StringComparison.OrdinalIgnoreCase))
             {
-                if (snapshot.Entry != null)
-                    currentEntry.saveInfo = snapshot.Entry.saveInfo;
-                snapshot.SaveId = currentEntry.id;
-                snapshot.Entry = currentEntry;
-            }
-            else if (snapshot.Entry != null)
-            {
-                snapshot.Entry.absoluteSlot = destination.AbsoluteSlot;
-                snapshot.Entry.scenarioId = destination.ScenarioId;
+                error = "The restored save could not be resolved in its destination slot.";
+                return false;
             }
 
+            snapshot.ScenarioId = destination.ScenarioId;
+            snapshot.AbsoluteSlot = destination.AbsoluteSlot;
+            snapshot.SaveId = restoredEntry.id;
+            snapshot.Entry = restoredEntry;
             return true;
         }
 

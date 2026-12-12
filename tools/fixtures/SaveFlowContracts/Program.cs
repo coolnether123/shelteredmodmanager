@@ -45,7 +45,8 @@ internal static class Program
             failures += Run("First expanded-slot save preserves Slot 1 mod data", FirstExpandedSave);
             failures += Run("Restored XML and mod data come from the same save", RestoreMatchingBackup);
             failures += Run("Failed backup stops the save before writing mod data", RejectFailedBackup);
-            Console.WriteLine($"Save flow contracts: {3 - failures} passed, {failures} failed, 0 skipped.");
+            failures += Run("Immediately load a restored deleted slot", LoadRestoredDeletedSlot);
+            Console.WriteLine($"Save flow contracts: {4 - failures} passed, {failures} failed, 0 skipped.");
             return failures == 0 ? 0 : 1;
         }
         finally
@@ -64,7 +65,7 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            Console.WriteLine("FAIL " + name + " — " + ex.Message);
+            Console.WriteLine("FAIL " + name + ". " + ex.Message);
             return 1;
         }
     }
@@ -142,9 +143,37 @@ internal static class Program
         return Platform.Save(Transport, SaveXml(day));
     }
 
-    private static byte[] SaveXml(int day)
+    private static void LoadRestoredDeletedSlot()
     {
-        return Encoding.UTF8.GetBytes($"<SaveData><FamilyName>Fixture</FamilyName><DaysSurvived>{day}</DaysSurvived></SaveData>");
+        SaveRuntimeState.ClearActiveCustomSession();
+        Require(ExpandedVanillaSaves.Overwrite("Standard_4", new SaveOverwriteOptions(), SaveXml(7, "SlotFour")) != null,
+            "Could not seed Slot 4.");
+        Require(ExpandedVanillaSaves.Overwrite("Standard_5", new SaveOverwriteOptions(), SaveXml(9, "SlotFive")) != null,
+            "Could not seed Slot 5.");
+        Require(SaveBackupService.BackupBeforeDelete(Scenario, 4, out string error), "BeforeDelete backup failed. " + error);
+        Require(ExpandedVanillaSaves.DeleteBySlot(4), "Slot 4 deletion failed.");
+        var visible = ExpandedVanillaSaves.List();
+        Require(visible.Any(entry => entry.absoluteSlot == 5) && visible.All(entry => entry.absoluteSlot != 4),
+            "Refreshing the page should show Slot 5 with Slot 4 empty.");
+        Require(SaveBackupService.TryFindTimelineKey("CustomSlot", Scenario, 4, out string key),
+            "Empty Slot 4 has no archive timeline.");
+        var snapshot = SaveBackupService.ListSnapshots(key, SaveBackupSnapshotSortOrder.NewestFirst)[0];
+        Require(SaveBackupService.RestoreSnapshot(snapshot, out error), "BeforeDelete restore failed. " + error);
+        Require(File.Exists(DirectoryProvider.EntryPath(Scenario, 4, false)), "Restore did not return Slot 4 XML.");
+
+        var load = new PlatformLoadOperationService(new PlatformSave_Base());
+        SaveRuntimeState.QueueLoad(Transport, snapshot.ScenarioId, snapshot.SaveId);
+        Require(load.Load(Transport), "The immediate load of restored Slot 4 failed.");
+        Require(load.GetLoadedData(out byte[] bytes), "The loaded Slot 4 did not supply XML.");
+        var data = XDocument.Parse(Encoding.UTF8.GetString(bytes)).Root;
+        Require(snapshot.Entry?.absoluteSlot == 4 && snapshot.Entry.id == snapshot.SaveId
+            && (string)data.Element("FamilyName") == "SlotFour" && (int)data.Element("DaysSurvived") == 7,
+            "The restored entry and immediately loaded data must identify Slot 4's family.");
+    }
+
+    private static byte[] SaveXml(int day, string family = "Fixture")
+    {
+        return Encoding.UTF8.GetBytes($"<SaveData><FamilyName>{family}</FamilyName><DaysSurvived>{day}</DaysSurvived></SaveData>");
     }
 
     private static string ModDataPath(int slot)
