@@ -142,14 +142,17 @@ namespace ShelteredAPI.Saves.Runtime
             }
 
             Target pending;
-            if (TryGetPendingSave(type, out pending) && pending != null)
+            if (TryGetPendingSave(type, out pending))
             {
-                SaveEntry pendingEntry = ResolveEntry(pending);
+                SaveEntry pendingEntry = ResolvePendingSaveEntry(pending);
                 if (pendingEntry != null)
                 {
                     SetCurrentSaveOperation(type, pendingEntry, "pending-custom-save");
                     return true;
                 }
+
+                ClearCurrentSaveOperation(SaveManager.SaveType.Invalid);
+                return false;
             }
 
             if (HasActiveCustomSessionFor(type))
@@ -201,13 +204,17 @@ namespace ShelteredAPI.Saves.Runtime
                 + ", absoluteSlot=" + (entry != null ? entry.absoluteSlot.ToString() : "<null>") + ".");
         }
 
-        private static SaveEntry ResolveEntry(Target target)
+        internal static SaveEntry ResolvePendingSaveEntry(Target target)
         {
             if (target == null || string.IsNullOrEmpty(target.SaveId))
                 return null;
 
             string scopeId = SaveStorageRouter.NormalizeScenarioId(target.ScenarioId);
-            return SaveStorageRouter.Get(scopeId, target.SaveId);
+            SaveRegistryCore registry = SaveStorageRouter.GetRegistry(scopeId);
+            SaveEntry entry = registry.GetSave(target.SaveId);
+            if (entry == null)
+                registry.TryCreateTransientEntryFromId(target.SaveId, null, out entry);
+            return entry;
         }
 
         internal static bool HasPendingSave(SaveManager.SaveType type)
@@ -215,14 +222,6 @@ namespace ShelteredAPI.Saves.Runtime
             lock (Sync)
             {
                 return PendingSaves.ContainsKey(type);
-            }
-        }
-
-        internal static bool HasAnyPendingSave()
-        {
-            lock (Sync)
-            {
-                return PendingSaves.Count > 0;
             }
         }
 

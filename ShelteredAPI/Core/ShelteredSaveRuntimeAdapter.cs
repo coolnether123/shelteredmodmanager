@@ -34,12 +34,9 @@ namespace ShelteredAPI.Core
             SaveRuntimeState.Target pending;
             if (currentType != SaveManager.SaveType.Invalid
                 && currentType != SaveManager.SaveType.GlobalData
-                && SaveRuntimeState.TryGetPendingSave(currentType, out pending)
-                && pending != null)
+                && SaveRuntimeState.TryGetPendingSave(currentType, out pending))
             {
-                SaveEntry pendingEntry = ResolveEntry(pending);
-                if (pendingEntry != null)
-                    return CreateContext(pendingEntry);
+                return CreateContext(SaveRuntimeState.ResolvePendingSaveEntry(pending));
             }
 
             SaveEntry active = SaveRuntimeState.ActiveCustomSave;
@@ -92,15 +89,6 @@ namespace ShelteredAPI.Core
             string scopeId = string.IsNullOrEmpty(entry.scenarioId) ? "Standard" : entry.scenarioId;
             string slotPath = DirectoryProvider.SlotRoot(scopeId, entry.absoluteSlot, false);
             return new ModSaveContext(slotPath, entry.absoluteSlot, scopeId, entry.id, entry);
-        }
-
-        private static SaveEntry ResolveEntry(SaveRuntimeState.Target target)
-        {
-            if (target == null || string.IsNullOrEmpty(target.SaveId))
-                return null;
-
-            string scopeId = SaveStorageRouter.NormalizeScenarioId(target.ScenarioId);
-            return SaveStorageRouter.Get(scopeId, target.SaveId);
         }
 
         private static SaveManager.SaveType ResolveCurrentSaveType()

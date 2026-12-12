@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <RepoRoot Condition="'$(RepoRoot)' == ''">$(MSBuildThisFileDirectory)..\..\..</RepoRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(RepoRoot)\ModAPI\Util\ManualJson.cs" Link="Repo\ManualJson.cs" />
+    <Compile Include="$(RepoRoot)\ModAPI\Util\AtomicTextFile.cs" Link="Repo\AtomicTextFile.cs" />
+    <Compile Include="$(RepoRoot)\ModAPI\Core\ISaveRuntimeAdapter.cs" Link="Repo\ISaveRuntimeAdapter.cs" />
+    <Compile Include="$(RepoRoot)\ModAPI\Core\IGameLifecycleSource.cs" Link="Repo\IGameLifecycleSource.cs" />
+    <Compile Include="$(RepoRoot)\ModAPI\Core\ModPersistenceData.cs" Link="Repo\ModPersistenceData.cs" />
+    <Compile Include="$(RepoRoot)\ModAPI\Core\SubscriberDispatch.cs" Link="Repo\SubscriberDispatch.cs" />
+    <Compile Include="$(RepoRoot)\ModAPI\Persistence\IModPersistenceLogic.cs" Link="Repo\IModPersistenceLogic.cs" />
+    <Compile Include="$(RepoRoot)\ModAPI\Persistence\ModPersistenceStore.cs" Link="Repo\ModPersistenceStore.cs" />
+    <Compile Include="$(RepoRoot)\ModAPI\Persistence\PersistenceFieldGraphSerializer.cs" Link="Repo\PersistenceFieldGraphSerializer.cs" />
+    <Compile Include="$(RepoRoot)\ModAPI\Persistence\SaveSystemImpl.cs" Link="Repo\SaveSystemImpl.cs" />
+
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\CRC32.cs" Link="Repo\CRC32.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\DirectoryProvider.cs" Link="Repo\DirectoryProvider.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\Events.cs" Link="Repo\Events.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\ExpandedVanillaSaves.cs" Link="Repo\ExpandedVanillaSaves.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\ISaveApi.cs" Link="Repo\ISaveApi.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\Models.cs" Link="Repo\Models.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\NameSanitizer.cs" Link="Repo\NameSanitizer.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\SaveInfoXmlMetadataReader.cs" Link="Repo\SaveInfoXmlMetadataReader.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\SaveManifestFacts.cs" Link="Repo\SaveManifestFacts.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\SaveRegistryCore.cs" Link="Repo\SaveRegistryCore.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\ScenarioSaveIdGuards.cs" Link="Repo\ScenarioSaveIdGuards.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\ScenarioSaves.cs" Link="Repo\ScenarioSaves.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\ShelteredSaves.cs" Link="Repo\ShelteredSaves.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\VanillaMirrorComparison.cs" Link="Repo\VanillaMirrorComparison.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\Runtime\SaveRuntimeState.cs" Link="Repo\SaveRuntimeState.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\Runtime\SaveStorageRouter.cs" Link="Repo\SaveStorageRouter.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\Runtime\VanillaSaveRouting.cs" Link="Repo\VanillaSaveRouting.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\Runtime\PlatformSaveOperationService.cs" Link="Repo\PlatformSaveOperationService.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\Paging\SlotPagingScope.cs" Link="Repo\SlotPagingScope.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\SaveBackups\DurableFileWriter.cs" Link="Repo\DurableFileWriter.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\SaveBackups\SaveBackupBlobCodec.cs" Link="Repo\SaveBackupBlobCodec.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\SaveBackups\SaveBackupLineageStore.cs" Link="Repo\SaveBackupLineageStore.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\SaveBackups\SaveBackupModels.cs" Link="Repo\SaveBackupModels.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\SaveBackups\SaveBackupRepository.cs" Link="Repo\SaveBackupRepository.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\SaveBackups\SaveBackupService.cs" Link="Repo\SaveBackupService.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Saves\SaveBackups\SaveBackupSidecarCapture.cs" Link="Repo\SaveBackupSidecarCapture.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Core\ShelteredSaveRuntimeAdapter.cs" Link="Repo\ShelteredSaveRuntimeAdapter.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Core\ShelteredGameLifecycleSource.cs" Link="Repo\ShelteredGameLifecycleSource.cs" />
+    <Compile Include="$(RepoRoot)\ShelteredAPI\Events\GameEvents.cs" Link="Repo\GameEvents.cs" />
+  </ItemGroup>
+</Project>

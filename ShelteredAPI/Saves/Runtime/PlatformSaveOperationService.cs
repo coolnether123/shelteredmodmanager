@@ -29,6 +29,9 @@ namespace ShelteredAPI.Saves.Runtime
                 if (IsReservedSaveType(type))
                     return SaveReserved(type, data, slotName);
 
+                if (SaveBackupService.DidCurrentSavePassFail(type))
+                    return false;
+
                 if (ShouldSkipRedundantQuitSave(slotName))
                     return true;
 
@@ -73,9 +76,11 @@ namespace ShelteredAPI.Saves.Runtime
             }
             finally
             {
-                SaveBackupService.ClearCurrentSavePass();
                 if (!IsReservedSaveType(type))
+                {
+                    SaveBackupService.ClearCurrentSavePass();
                     SaveRuntimeState.ClearCurrentSaveOperation(type);
+                }
             }
         }
 

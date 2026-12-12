@@ -238,9 +238,21 @@ namespace ShelteredAPI.Events
             if (!TryGetField(mgr, "m_data", out data) || data == null)
                 return;
 
-            EnsureSaveOperationContext(mgr);
-            SaveBackupService.BackupCurrentSlotBeforeSave(mgr);
+            SaveManager.SaveType type;
+            SaveEntry entry;
+            if (!SaveRuntimeState.TryGetCurrentSaveOperation(out type, out entry))
+            {
+                type = SaveBackupService.ResolveCurrentSaveType(mgr);
+                if (SaveRuntimeState.TryBeginSaveOperation(type))
+                    SaveRuntimeState.TryGetCurrentSaveOperation(out type, out entry);
+            }
             _beforeSaveRaised = true;
+            if (!SaveBackupService.TryBackupCurrentSlotBeforeSave(type, entry))
+            {
+                WriteError("[GameEvents] Save cancelled before OnBeforeSave because the target or its backup was unavailable.");
+                return;
+            }
+
             if (OnBeforeSave != null) ModAPI.Core.SubscriberDispatch.Invoke(OnBeforeSave, "OnBeforeSave", data);
 
             // Also raise the Sheltered custom-save event bridge.
@@ -523,30 +535,6 @@ namespace ShelteredAPI.Events
             catch (Exception ex)
             {
                 WriteError("[GameEvents] Error raising Custom " + displayName + ": " + ex);
-            }
-        }
-
-        private static void EnsureSaveOperationContext(SaveManager manager)
-        {
-            SaveManager.SaveType operationType;
-            SaveEntry operationEntry;
-            if (SaveRuntimeState.TryGetCurrentSaveOperation(out operationType, out operationEntry))
-                return;
-
-            SaveManager.SaveType type;
-            if (TryGetField(manager, "m_slotInUse", out type)
-                && type != SaveManager.SaveType.Invalid
-                && type != SaveManager.SaveType.GlobalData
-                && SaveRuntimeState.TryBeginSaveOperation(type))
-            {
-                return;
-            }
-
-            if (TryGetField(manager, "m_currentType", out type)
-                && type != SaveManager.SaveType.Invalid
-                && type != SaveManager.SaveType.GlobalData)
-            {
-                SaveRuntimeState.TryBeginSaveOperation(type);
             }
         }
 

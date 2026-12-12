@@ -357,7 +357,7 @@ namespace ShelteredAPI.Saves
             };
         }
 
-        private bool TryCreateTransientEntryFromId(string saveId, SaveOverwriteOptions opts, out SaveEntry entry)
+        internal bool TryCreateTransientEntryFromId(string saveId, SaveOverwriteOptions opts, out SaveEntry entry)
         {
             entry = null;
             if (string.IsNullOrEmpty(saveId))

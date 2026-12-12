@@ -16,39 +16,37 @@ namespace ShelteredAPI.Saves.Backups
         private const string BranchMarkerDirectoryName = "branches";
         private static readonly object Sync = new object();
         private static readonly HashSet<string> CurrentSavePassSnapshots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static SaveManager.SaveType _failedSaveType = SaveManager.SaveType.Invalid;
 
         internal static void ClearCurrentSavePass()
         {
             lock (Sync)
             {
                 CurrentSavePassSnapshots.Clear();
+                _failedSaveType = SaveManager.SaveType.Invalid;
             }
         }
 
-        internal static void BackupCurrentSlotBeforeSave(SaveManager manager)
+        internal static bool TryBackupCurrentSlotBeforeSave(SaveManager.SaveType type, SaveEntry entry)
         {
-            try
+            if (IsReservedSaveType(type))
+                return true;
+
+            bool pending = SaveRuntimeState.HasPendingSave(type);
+            SaveRuntimeState.MirroredVanillaSession mirrored;
+            bool needsVanillaBackup = !pending && (entry == null
+                || SaveRuntimeState.TryGetActiveMirroredVanillaSessionFor(type, out mirrored));
+            bool success = (!pending || entry != null)
+                && (!needsVanillaBackup || BackupVanillaBeforeOverwrite(type))
+                && (entry == null || BackupCustomEntryBeforeOverwrite(entry));
+            if (!success)
             {
-                if (SaveRuntimeState.HasActiveCustomSave || SaveRuntimeState.HasAnyPendingSave())
+                lock (Sync)
                 {
-                    MMLog.WriteDebug("[SaveBackup] Manager pre-save backup skipped for custom save context; custom router will capture the overwrite.");
-                    return;
-                }
-
-                SaveManager.SaveType type = ResolveCurrentSaveType(manager);
-                if (IsReservedSaveType(type))
-                    return;
-
-                SaveBackupTarget target;
-                if (TryCreateVanillaTarget(type, out target))
-                {
-                    BackupTargetBeforeOverwrite(target, false);
+                    _failedSaveType = type;
                 }
             }
-            catch (Exception ex)
-            {
-                MMLog.WriteWarning("[SaveBackup] Pre-save backup skipped: " + ex.Message);
-            }
+            return success;
         }
 
         internal static bool BackupCustomEntryBeforeOverwrite(SaveEntry entry)
@@ -642,13 +640,21 @@ namespace ShelteredAPI.Saves.Backups
             return policy;
         }
 
-        private static SaveManager.SaveType ResolveCurrentSaveType(SaveManager manager)
+        internal static SaveManager.SaveType ResolveCurrentSaveType(SaveManager manager)
         {
             SaveManager.SaveType currentType = ReadSaveTypeField(manager, "m_currentType");
             if (currentType != SaveManager.SaveType.Invalid)
                 return currentType;
 
             return ReadSaveTypeField(manager, "m_slotInUse");
+        }
+
+        internal static bool DidCurrentSavePassFail(SaveManager.SaveType type)
+        {
+            lock (Sync)
+            {
+                return _failedSaveType == type;
+            }
         }
 
         private static SaveManager.SaveType ReadSaveTypeField(SaveManager manager, string fieldName)
