@@ -46,7 +46,7 @@ internal static class Program
             failures += Run("Each new save dispatches the callback once without a StartSave patch", DispatchSavePasses);
             failures += Run("First expanded-slot save preserves Slot 1 mod data", FirstExpandedSave);
             failures += Run("Restored XML and mod data come from the same save", RestoreMatchingBackup);
-            failures += Run("Failed backup stops the save before writing mod data", RejectFailedBackup);
+            failures += Run("An unavailable backup store does not block a save", SaveWithUnavailableBackupStore);
             failures += Run("Immediately load a restored deleted slot", LoadRestoredDeletedSlot);
             failures += Run("#7 Auto-load resolves the same family after slot organization", OrganizeAndAutoLoad);
             failures += Run("#11 CreateNext leaves reusable options unchanged", CreateNextLeavesOptionsUnchanged);
@@ -131,19 +131,25 @@ internal static class Program
 
     private static void RestoreMatchingBackup()
     {
-        Require(Save(2) && Save(3), "Saving into established Slot 4 failed.");
+        Require(Save(2), "Saving into established Slot 4 failed.");
+        Require(!SaveBackupService.TryGetCustomTimelineKey(SaveRuntimeState.ActiveCustomSave, out _),
+            "Ordinary saves created a backup lineage.");
+        Require(SaveBackupService.BackupCustomEntryBeforeOverwrite(SaveRuntimeState.ActiveCustomSave),
+            "The explicit recovery snapshot failed.");
+        Require(Save(3), "Saving after an explicit snapshot failed.");
         Require(ReadDay(4) == 3 && ReadModDay(4) == 3, "Live Slot 4 should contain Day 3 in both files.");
         Require(SaveBackupService.TryGetCustomTimelineKey(SaveRuntimeState.ActiveCustomSave, out string key),
             "Slot 4 has no backup timeline.");
         var snapshots = SaveBackupService.ListSnapshots(key, SaveBackupSnapshotSortOrder.NewestFirst);
-        Require(snapshots.Count == 2, $"Expected one backup per overwrite, got {snapshots.Count}.");
+        Require(snapshots.Count == 1, $"Expected only the explicit snapshot, got {snapshots.Count}.");
         Require(SaveBackupService.RestoreSnapshot(snapshots[0], out string error), "Restore failed: " + error);
+        Require(SaveBackupService.CountSnapshots(key) == 2, "Restore did not preserve the current slot.");
         int xmlDay = ReadDay(4);
         int modDay = ReadModDay(4);
         Require(xmlDay == 2 && modDay == 2, $"Expected Day 2 in both files; restored XML Day {xmlDay}, mod Day {modDay}.");
     }
 
-    private static void RejectFailedBackup()
+    private static void SaveWithUnavailableBackupStore()
     {
         string backups = DirectoryProvider.SaveBackupsRoot;
         string displaced = backups + ".fixture-original";
@@ -151,13 +157,9 @@ internal static class Program
         try
         {
             File.WriteAllText(backups, "Block backup directory creation.");
-            byte[] savedXml = File.ReadAllBytes(DirectoryProvider.EntryPath(Scenario, 4, false));
-            byte[] savedModData = File.ReadAllBytes(ModDataPath(4));
-            bool success = Save(4);
-            bool xmlUnchanged = savedXml.SequenceEqual(File.ReadAllBytes(DirectoryProvider.EntryPath(Scenario, 4, false)));
-            bool modUnchanged = savedModData.SequenceEqual(File.ReadAllBytes(ModDataPath(4)));
-            Require(!success && xmlUnchanged && modUnchanged,
-                $"Save succeeded: {success}; XML unchanged: {xmlUnchanged}; mod data unchanged: {modUnchanged}.");
+            Require(Save(4), "An unavailable backup store blocked the ordinary save.");
+            Require(ReadDay(4) == 4 && ReadModDay(4) == 4,
+                "The save callback and XML write must both reach Slot 4.");
         }
         finally
         {

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Reflection;
 using ModAPI.Core;
 using ModAPI.Harmony;
 using ShelteredAPI.Saves.Runtime;
@@ -14,46 +13,13 @@ namespace ShelteredAPI.Saves.Backups
         private const string LegacyRetentionModeKey = "SaveBackupRetentionMode";
         private const string LegacyRetentionCountKey = "SaveBackupRetentionCount";
         private const string BranchMarkerDirectoryName = "branches";
-        private static readonly object Sync = new object();
-        private static readonly HashSet<string> CurrentSavePassSnapshots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        private static SaveManager.SaveType _failedSaveType = SaveManager.SaveType.Invalid;
-
-        internal static void ClearCurrentSavePass()
-        {
-            lock (Sync)
-            {
-                CurrentSavePassSnapshots.Clear();
-                _failedSaveType = SaveManager.SaveType.Invalid;
-            }
-        }
-
-        internal static bool TryBackupCurrentSlotBeforeSave(SaveManager.SaveType type, SaveEntry entry)
-        {
-            if (IsReservedSaveType(type))
-                return true;
-
-            bool pending = SaveRuntimeState.HasPendingSave(type);
-            SaveRuntimeState.MirroredVanillaSession mirrored;
-            bool needsVanillaBackup = !pending && (entry == null
-                || SaveRuntimeState.TryGetActiveMirroredVanillaSessionFor(type, out mirrored));
-            bool success = (!pending || entry != null)
-                && (!needsVanillaBackup || BackupVanillaBeforeOverwrite(type))
-                && (entry == null || BackupCustomEntryBeforeOverwrite(entry));
-            if (!success)
-            {
-                lock (Sync)
-                {
-                    _failedSaveType = type;
-                }
-            }
-            return success;
-        }
 
         internal static bool BackupCustomEntryBeforeOverwrite(SaveEntry entry)
         {
             try
             {
-                if (!ReadRetentionPolicy().IsEnabled)
+                SaveBackupRetentionPolicy policy = ReadRetentionPolicy();
+                if (!policy.IsEnabled)
                     return true;
 
                 SaveBackupTarget target;
@@ -69,10 +35,7 @@ namespace ShelteredAPI.Saves.Backups
                     return string.IsNullOrEmpty(savePath) || !File.Exists(savePath);
                 }
 
-                if (WasCapturedInCurrentSavePass(target.TimelineKey))
-                    return true;
-
-                string snapshotId = BackupTargetBeforeOverwrite(target, true);
+                string snapshotId = BackupTargetBeforeOverwrite(target, policy);
                 MMLog.WriteInfo("[SaveBackup] Custom overwrite snapshot request. scenario="
                     + target.ScenarioId + ", absoluteSlot=" + target.AbsoluteSlot
                     + ", saveId=" + target.SaveId + ", timeline=" + target.TimelineKey
@@ -90,15 +53,14 @@ namespace ShelteredAPI.Saves.Backups
         {
             try
             {
-                if (!ReadRetentionPolicy().IsEnabled)
+                SaveBackupRetentionPolicy policy = ReadRetentionPolicy();
+                if (!policy.IsEnabled)
                     return true;
 
                 SaveBackupTarget target;
                 if (TryCreateVanillaTarget(type, out target))
                 {
-                    if (WasCapturedInCurrentSavePass(target.TimelineKey))
-                        return true;
-                    return !string.IsNullOrEmpty(BackupTargetBeforeOverwrite(target, true));
+                    return !string.IsNullOrEmpty(BackupTargetBeforeOverwrite(target, policy));
                 }
 
                 VanillaSaveRoute route;
@@ -420,42 +382,12 @@ namespace ShelteredAPI.Saves.Backups
             return true;
         }
 
-        private static string CreateSnapshot(
-            SaveBackupTarget target,
-            SaveBackupReason reason,
-            bool skipIfAlreadyCaptured,
-            bool markForCurrentSavePass)
+        private static string BackupTargetBeforeOverwrite(SaveBackupTarget target, SaveBackupRetentionPolicy policy)
         {
-            if (target == null || string.IsNullOrEmpty(target.TimelineKey))
-                return null;
-
-            if (skipIfAlreadyCaptured && WasCapturedInCurrentSavePass(target.TimelineKey))
-                return null;
-
-            // Older builds armed destructive branch truncation after restoring an
-            // earlier snapshot. Backups are recovery points, so retain both the
-            // older and newer history instead of deleting either branch.
+            // Keep both branches of history after restoring an earlier snapshot.
             ClearBranchMarker(target.TimelineKey);
-
-            SaveBackupRetentionPolicy policy = ReadRetentionPolicy();
-            if (policy == null || !policy.IsEnabled)
-                return null;
-
             SaveBackupRepository repository = new SaveBackupRepository(DirectoryProvider.SaveBackupsRoot);
-            string snapshotId = repository.CreateSnapshot(target, reason, policy);
-            if (markForCurrentSavePass && !string.IsNullOrEmpty(snapshotId))
-                MarkCapturedInCurrentSavePass(target.TimelineKey);
-
-            return snapshotId;
-        }
-
-        private static string BackupTargetBeforeOverwrite(SaveBackupTarget target, bool skipIfAlreadyCaptured)
-        {
-            return CreateSnapshot(
-                target,
-                SaveBackupReason.BeforeOverwrite,
-                skipIfAlreadyCaptured,
-                true);
+            return repository.CreateSnapshot(target, SaveBackupReason.BeforeOverwrite, policy);
         }
 
         private static bool TryResolveCustomRestoreDestination(
@@ -639,67 +571,6 @@ namespace ShelteredAPI.Saves.Backups
             }
 
             return policy;
-        }
-
-        internal static SaveManager.SaveType ResolveCurrentSaveType(SaveManager manager)
-        {
-            SaveManager.SaveType currentType = ReadSaveTypeField(manager, "m_currentType");
-            if (currentType != SaveManager.SaveType.Invalid)
-                return currentType;
-
-            return ReadSaveTypeField(manager, "m_slotInUse");
-        }
-
-        internal static bool DidCurrentSavePassFail(SaveManager.SaveType type)
-        {
-            lock (Sync)
-            {
-                return _failedSaveType == type;
-            }
-        }
-
-        private static SaveManager.SaveType ReadSaveTypeField(SaveManager manager, string fieldName)
-        {
-            if (manager == null || string.IsNullOrEmpty(fieldName))
-                return SaveManager.SaveType.Invalid;
-
-            try
-            {
-                FieldInfo field = manager.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                if (field == null)
-                    return SaveManager.SaveType.Invalid;
-
-                object raw = field.GetValue(manager);
-                if (raw is SaveManager.SaveType)
-                    return (SaveManager.SaveType)raw;
-
-                return (SaveManager.SaveType)raw;
-            }
-            catch
-            {
-                return SaveManager.SaveType.Invalid;
-            }
-        }
-
-        private static bool IsReservedSaveType(SaveManager.SaveType type)
-        {
-            return type == SaveManager.SaveType.Invalid || type == SaveManager.SaveType.GlobalData;
-        }
-
-        private static bool WasCapturedInCurrentSavePass(string timelineKey)
-        {
-            lock (Sync)
-            {
-                return CurrentSavePassSnapshots.Contains(timelineKey);
-            }
-        }
-
-        private static void MarkCapturedInCurrentSavePass(string timelineKey)
-        {
-            lock (Sync)
-            {
-                CurrentSavePassSnapshots.Add(timelineKey);
-            }
         }
     }
 }

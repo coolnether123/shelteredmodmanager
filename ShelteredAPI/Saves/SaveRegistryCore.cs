@@ -321,13 +321,17 @@ namespace ShelteredAPI.Saves
 
         public SaveEntry OverwriteSave(string saveId, SaveOverwriteOptions opts, byte[] xmlBytes)
         {
-            
+            return OverwriteSave(saveId, opts, xmlBytes, preservePreviousSave: true);
+        }
+
+        internal SaveEntry OverwriteSave(string saveId, SaveOverwriteOptions opts, byte[] xmlBytes, bool preservePreviousSave)
+        {
             // Normal Flow: Find entry by ID (triggers discovery)
             var entry = GetSave(saveId);
             if (entry == null && !TryCreateTransientEntryFromId(saveId, opts, out entry))
                 return null;
 
-            if (!SaveBackupService.BackupCustomEntryBeforeOverwrite(entry))
+            if (preservePreviousSave && !SaveBackupService.BackupCustomEntryBeforeOverwrite(entry))
             {
                 MMLog.WriteError("[SaveBackup] Refusing to overwrite custom save because its recovery snapshot failed.");
                 return null;

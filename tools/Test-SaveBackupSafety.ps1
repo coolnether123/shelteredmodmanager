@@ -116,16 +116,6 @@ Assert-SourcePattern `
     "List<SaveBackupSnapshotRef>\s+refs\s*=\s*ReadAllSnapshotRefs\(\).*AddReferencedHashes\(refs\[i\]\.ManifestPath,\s*referencedHashes\)"
 
 Assert-SourcePattern `
-    "failed custom backup blocks overwrite" `
-    "ShelteredAPI\Saves\SaveRegistryCore.cs" `
-    "BackupCustomEntryBeforeOverwrite\(entry\).*Refusing to overwrite custom save.*return null"
-
-Assert-SourcePattern `
-    "failed vanilla backup blocks overwrite" `
-    "ShelteredAPI\Saves\Runtime\PlatformSaveOperationService.cs" `
-    "BackupVanillaBeforeOverwrite\(type\).*Vanilla save cancelled.*return false"
-
-Assert-SourcePattern `
     "empty slots remain archive candidates" `
     "ShelteredAPI\Saves\Paging\SlotSelectionSaveEntryResolver.cs" `
     "Empty slots remain relevant.*result\.Add\(visible\)"
@@ -294,6 +284,16 @@ internal static class Program
         string ordinaryManifestPath = FindManifest(storeRoot, ordinaryId);
         ManualJsonObject ordinaryManifest = ReadManifest(ordinaryManifestPath);
         string ordinaryBlobPath = GetBlobPath(storeRoot, ordinaryManifest);
+
+        byte[] original = File.ReadAllBytes(ordinaryBlobPath);
+        byte[] changed = File.ReadAllBytes(savePath);
+        Assert(Convert.ToBase64String(original) == Convert.ToBase64String(SaveBackupBlobCodec.Compress(changed)),
+            "Published blob differs from the codec output.");
+        changed[changed.Length - 1] ^= 1;
+        File.WriteAllBytes(ordinaryBlobPath, SaveBackupBlobCodec.Compress(changed));
+        Assert(string.IsNullOrEmpty(repository.CreateSnapshot(target, SaveBackupReason.BeforeOverwrite, Forever())),
+            "A valid compressed blob with different same-length content was accepted.");
+        File.WriteAllBytes(ordinaryBlobPath, original);
 
         string safetyId = Create(repository, target, savePath, "shared-protected-content", SaveBackupReason.BeforeRestore, Forever());
         string safetyManifestPath = FindManifest(storeRoot, safetyId);

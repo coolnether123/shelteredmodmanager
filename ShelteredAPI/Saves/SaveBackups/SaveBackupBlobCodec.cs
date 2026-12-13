@@ -16,11 +16,6 @@ namespace ShelteredAPI.Saves.Backups
         private const int MaxDecompressedSize = 128 * 1024 * 1024;
         private static readonly byte[] Magic = new byte[] { (byte)'S', (byte)'B', (byte)'L', (byte)'Z', 1 };
 
-        internal static void WriteCompressed(string path, byte[] bytes)
-        {
-            File.WriteAllBytes(path, Compress(bytes ?? new byte[0]));
-        }
-
         internal static byte[] ReadDecompressed(string path)
         {
             if (new FileInfo(path).Length > GetMaxEncodedLength(MaxDecompressedSize))

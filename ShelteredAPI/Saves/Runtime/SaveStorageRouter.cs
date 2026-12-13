@@ -42,12 +42,12 @@ namespace ShelteredAPI.Saves.Runtime
             return GetApi(scenarioId).Get(saveId);
         }
 
-        internal static SaveEntry Overwrite(string scenarioId, string saveId, SaveOverwriteOptions options, byte[] data)
+        internal static SaveEntry SaveGameplayData(string scenarioId, string saveId, byte[] data)
         {
             if (string.IsNullOrEmpty(saveId))
                 return null;
 
-            return GetApi(scenarioId).Overwrite(saveId, options, data);
+            return GetRegistry(scenarioId).OverwriteSave(saveId, null, data, preservePreviousSave: false);
         }
 
         internal static bool DeleteBySlot(string scenarioId, int absoluteSlot)

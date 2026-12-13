@@ -1886,13 +1886,22 @@ namespace ShelteredAPI.Saves.Backups
 
             FileInfo file = new FileInfo(path);
             if (file.Length != expectedBytes.LongLength
-                || !string.Equals(
-                    ComputeSha256(File.ReadAllBytes(path)),
-                    ComputeSha256(expectedBytes),
-                    StringComparison.OrdinalIgnoreCase))
+                || !BytesEqual(File.ReadAllBytes(path), expectedBytes))
             {
                 throw new IOException("Durable publication content validation failed.");
             }
+        }
+
+        private static bool BytesEqual(byte[] left, byte[] right)
+        {
+            if (left.Length != right.Length)
+                return false;
+            for (int i = 0; i < left.Length; i++)
+            {
+                if (left[i] != right[i])
+                    return false;
+            }
+            return true;
         }
 
         private static void WriteDurableBytesFile(string path, byte[] bytes)
@@ -1959,8 +1968,7 @@ namespace ShelteredAPI.Saves.Backups
             if (File.Exists(blobPath))
             {
                 byte[] existingBytes = SaveBackupBlobCodec.ReadDecompressed(blobPath);
-                if (existingBytes.LongLength != bytes.LongLength
-                    || !string.Equals(ComputeSha256(existingBytes), hash, StringComparison.OrdinalIgnoreCase))
+                if (!BytesEqual(existingBytes, bytes))
                 {
                     throw new IOException("Existing backup blob failed content validation: " + hash);
                 }
@@ -1968,31 +1976,13 @@ namespace ShelteredAPI.Saves.Backups
             else
             {
                 EnsureDirectory(Path.GetDirectoryName(blobPath));
-                string codecTemporaryPath = blobPath + "." + Guid.NewGuid().ToString("N") + ".codec.tmp";
-                try
-                {
-                    SaveBackupBlobCodec.WriteCompressed(codecTemporaryPath, bytes);
-                    byte[] codecRoundTrip = SaveBackupBlobCodec.ReadDecompressed(codecTemporaryPath);
-                    if (codecRoundTrip.LongLength != bytes.LongLength
-                        || !string.Equals(ComputeSha256(codecRoundTrip), hash, StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new IOException("New backup blob failed codec round-trip validation: " + hash);
-                    }
+                // Validate the codec once. Publication compares both disk copies byte for
+                // byte with this exact buffer, including when another writer won the race.
+                byte[] compressedBytes = SaveBackupBlobCodec.Compress(bytes);
+                if (!BytesEqual(SaveBackupBlobCodec.Decompress(compressedBytes), bytes))
+                    throw new IOException("New backup blob failed codec round-trip validation: " + hash);
 
-                    byte[] compressedBytes = File.ReadAllBytes(codecTemporaryPath);
-                    PublishDurableFile(blobPath, compressedBytes, true);
-
-                    byte[] publishedBytes = SaveBackupBlobCodec.ReadDecompressed(blobPath);
-                    if (publishedBytes.LongLength != bytes.LongLength
-                        || !string.Equals(ComputeSha256(publishedBytes), hash, StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new IOException("Published backup blob failed content validation: " + hash);
-                    }
-                }
-                finally
-                {
-                    TryDeleteRestoreTemporaryFile(codecTemporaryPath);
-                }
+                PublishDurableFile(blobPath, compressedBytes, true);
             }
 
             return new SaveBackupFileRecord

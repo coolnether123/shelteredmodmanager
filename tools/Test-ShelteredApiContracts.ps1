@@ -377,7 +377,7 @@ Assert-Contains "vanilla mirror divergence" $slotSelectionPatchCoordinator "Back
 Assert-Contains "vanilla page refresh registry reuse" $saveRegistry "return ExpandedVanillaSaves\.GetBySlot\(slotNumber\)" "page-zero vanilla refreshes must reuse the shared Standard registry instead of reparsing every save directory on each page turn."
 Assert-Contains "vanilla mirror save sync" $saveRuntimeState "SetActiveMirroredVanillaSession" "runtime state must record active mirrored vanilla sessions."
 Assert-Contains "vanilla mirror save sync" $platformSaveOperationService "TryGetActiveMirroredVanillaSessionFor.*SaveActiveMirroredVanillaSession" "platform saves must route active mirrored vanilla sessions through the dual-write path."
-Assert-Contains "vanilla mirror save sync" $platformSaveOperationService "SaveStorageRouter\.Overwrite\(scenarioId,\s*active\.id.*_inner\.PlatformSave\(type" "mirrored vanilla saves must write both the SMM XML mirror and the original platform save path."
+Assert-Contains "vanilla mirror save sync" $platformSaveOperationService "SaveStorageRouter\.SaveGameplayData\(scenarioId,\s*active\.id.*_inner\.PlatformSave\(type" "mirrored vanilla saves must write both the SMM XML mirror and the original platform save path."
 Assert-Contains "save manifest facts" $saveManifestFacts "ScenarioSaveIdGuards\.IsReservedStorageId\(scopeId\)" "custom scenario identity must be derived from concrete non-reserved save scopes."
 Assert-Contains "save manifest facts" $saveManifestFacts '"ShelteredAPI\.Map\.ShelteredMap".*"GetCurrentContext"' "runtime map facts must be safely probed when the optional map facade is present."
 Assert-Contains "save manifest facts" $saveRegistry 'root\.Set\("runtimeMapFactsStatus".*root\.Set\("runtimeMapScaleFactor".*root\.Set\("mapSeed"' "runtime map size, scale, and seed facts must be persisted additively."
@@ -1600,7 +1600,7 @@ try {
 }
 
 try {
-    $saveOverwrite = Read-ContractMethod $saveRegistry 'public SaveEntry OverwriteSave('
+    $saveOverwrite = (Read-ContractMethod $saveRegistry 'public SaveEntry OverwriteSave(') + (Read-ContractMethod $saveRegistry 'internal SaveEntry OverwriteSave(')
     $saveOverwrite = $saveOverwrite.Replace('if (!TryWriteEntryFile(entry.absoluteSlot, xmlBytes, out long size, out uint crc))', 'long size; uint crc; if (!TryWriteEntryFile(entry.absoluteSlot, xmlBytes, out size, out crc))')
     $saveEventsSources = @($dispatchSource, (Read-RepoFile 'ShelteredAPI\Saves\Events.cs')) | ForEach-Object { [regex]::Replace($_, '(?m)^using [^\r\n]+\r?\n', '') }
     Add-Type -TypeDefinition ('namespace SaveFixture { using System; using System.Reflection; using ModAPI.Core;' + ($saveEventsSources -join [Environment]::NewLine) + (Read-RepoFile 'tools\SaveEvents.ContractFixture.cs') + 'namespace ShelteredAPI.Saves { public sealed partial class SaveEventsContractFixture {' + $saveOverwrite + '}}}')

@@ -5,7 +5,6 @@ using System.Reflection;
 using UnityEngine;
 using ModAPI.Harmony;
 using ShelteredAPI.Saves;
-using ShelteredAPI.Saves.Backups;
 using ShelteredAPI.Saves.Runtime;
 
 
@@ -212,7 +211,6 @@ namespace ShelteredAPI.Events
             _beforeSaveData = null;
             _beforeLoadSceneContentsRaised = false;
             _afterLoadRaised = false;
-            SaveBackupService.ClearCurrentSavePass();
         }
 
         internal static void CaptureLoadStartState(SaveManager mgr)
@@ -242,18 +240,16 @@ namespace ShelteredAPI.Events
             SaveEntry entry;
             if (!SaveRuntimeState.TryGetCurrentSaveOperation(out type, out entry))
             {
-                type = SaveBackupService.ResolveCurrentSaveType(mgr);
-                if (SaveRuntimeState.TryBeginSaveOperation(type))
-                    SaveRuntimeState.TryGetCurrentSaveOperation(out type, out entry);
+                if (!TryGetField(mgr, "m_currentType", out type) || type == SaveManager.SaveType.Invalid)
+                {
+                    if (!TryGetField(mgr, "m_slotInUse", out type))
+                        type = SaveManager.SaveType.Invalid;
+                }
+                SaveRuntimeState.TryBeginSaveOperation(type);
             }
             // Vanilla allocates a new SaveData for each save and can update
             // the same scene save more than once.
             _beforeSaveData = data;
-            if (!SaveBackupService.TryBackupCurrentSlotBeforeSave(type, entry))
-            {
-                WriteError("[GameEvents] Save cancelled before OnBeforeSave because the target or its backup was unavailable.");
-                return;
-            }
 
             if (OnBeforeSave != null) ModAPI.Core.SubscriberDispatch.Invoke(OnBeforeSave, "OnBeforeSave", data);
 

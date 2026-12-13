@@ -1,6 +1,5 @@
 using System;
 using ModAPI.Core;
-using ShelteredAPI.Saves.Backups;
 
 namespace ShelteredAPI.Saves.Runtime
 {
@@ -28,9 +27,6 @@ namespace ShelteredAPI.Saves.Runtime
             {
                 if (IsReservedSaveType(type))
                     return SaveReserved(type, data, slotName);
-
-                if (SaveBackupService.DidCurrentSavePassFail(type))
-                    return false;
 
                 if (ShouldSkipRedundantQuitSave(slotName))
                     return true;
@@ -77,10 +73,7 @@ namespace ShelteredAPI.Saves.Runtime
             finally
             {
                 if (!IsReservedSaveType(type))
-                {
-                    SaveBackupService.ClearCurrentSavePass();
                     SaveRuntimeState.ClearCurrentSaveOperation(type);
-                }
             }
         }
 
@@ -108,7 +101,7 @@ namespace ShelteredAPI.Saves.Runtime
             }
 
             string scenarioId = SaveStorageRouter.NormalizeScenarioId(target.ScenarioId);
-            SaveEntry entry = SaveStorageRouter.Overwrite(scenarioId, target.SaveId, new SaveOverwriteOptions(), data);
+            SaveEntry entry = SaveStorageRouter.SaveGameplayData(scenarioId, target.SaveId, data);
             if (entry == null)
             {
                 MMLog.WriteError(string.Format("PlatformSaveProxy.PlatformSave: redirected save failed. proxySlot={0}, scenario={1}, saveId={2}", slotName, scenarioId, target.SaveId));
@@ -139,7 +132,7 @@ namespace ShelteredAPI.Saves.Runtime
         private bool SaveActiveCustomSession(SaveManager.SaveType type, byte[] data, string slotName)
         {
             SaveEntry active = SaveRuntimeState.ActiveCustomSave;
-            SaveEntry result = SaveStorageRouter.Overwrite(active.scenarioId, active.id, new SaveOverwriteOptions(), data);
+            SaveEntry result = SaveStorageRouter.SaveGameplayData(active.scenarioId, active.id, data);
             if (result == null)
             {
                 MMLog.WriteError(string.Format("PlatformSaveProxy.PlatformSave: active custom save overwrite failed. proxySlot={0}, scenario={1}, saveId={2}", slotName, active.scenarioId, active.id));
@@ -177,14 +170,8 @@ namespace ShelteredAPI.Saves.Runtime
                 return false;
             }
 
-            if (!SaveBackupService.BackupVanillaBeforeOverwrite(type))
-            {
-                MMLog.WriteError("Mirrored vanilla save cancelled because its recovery snapshot failed.");
-                return false;
-            }
-
             string scenarioId = SaveStorageRouter.NormalizeScenarioId(active.scenarioId);
-            SaveEntry result = SaveStorageRouter.Overwrite(scenarioId, active.id, new SaveOverwriteOptions(), data);
+            SaveEntry result = SaveStorageRouter.SaveGameplayData(scenarioId, active.id, data);
             if (result == null)
             {
                 MMLog.WriteError(string.Format("PlatformSaveProxy.PlatformSave: mirrored XML overwrite failed. proxySlot={0}, scenario={1}, saveId={2}", slotName, scenarioId, active.id));
@@ -229,11 +216,6 @@ namespace ShelteredAPI.Saves.Runtime
                 ModRuntime.MarkSaveExit("PlatformSave.FallbackVanilla", "type=" + type);
             }
 
-            if (!SaveBackupService.BackupVanillaBeforeOverwrite(type))
-            {
-                MMLog.WriteError("Vanilla save cancelled because its recovery snapshot failed.");
-                return false;
-            }
             bool success = _inner.PlatformSave(type, data);
             if (success)
             {
