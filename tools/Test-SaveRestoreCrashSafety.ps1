@@ -63,7 +63,7 @@ Assert-SourcePattern `
 
 Assert-SourcePattern `
     "new blobs are validated before manifest publication" `
-    "New backup blob failed codec round-trip validation.*PublishDurableFile\(blobPath,\s*compressedBytes,\s*true\).*Published backup blob failed content validation"
+    "ValidatePublishedBytes\(temporaryPath, bytes\).*File.Move\(temporaryPath, destinationPath\).*ValidatePublishedBytes\(destinationPath, bytes\).*BytesEqual\(File.ReadAllBytes\(path\), expectedBytes\).*New backup blob failed codec round-trip validation.*PublishDurableFile\(blobPath,\s*compressedBytes,\s*true\)"
 
 Assert-SourcePattern `
     "committed payloads are validated before cleanup" `
