@@ -290,7 +290,14 @@ internal static class Program
             Kind = SaveBackupSourceKind.File
         });
 
-        string ordinaryId = Create(repository, target, savePath, "ordinary-prunable", SaveBackupReason.Manual, Forever());
+        string firstId = Create(repository, target, savePath, "prior", SaveBackupReason.BeforeOverwrite, Forever());
+        string repeatId = Create(repository, target, savePath, "prior", SaveBackupReason.BeforeOverwrite, Forever());
+        Assert(firstId == repeatId && repository.CountSnapshots(target.TimelineKey) == 1,
+            "Unchanged overwrite duplicated a recovery point.");
+        string ordinaryId = Create(repository, target, savePath, "other", SaveBackupReason.BeforeOverwrite, Forever());
+        Assert(ordinaryId != firstId, "Changed content of the same length reused a stale recovery point.");
+        Assert(Create(repository, target, savePath, "other", SaveBackupReason.Manual, Forever()) != ordinaryId,
+            "An explicit snapshot was skipped.");
         string ordinaryManifestPath = FindManifest(storeRoot, ordinaryId);
         ManualJsonObject ordinaryManifest = ReadManifest(ordinaryManifestPath);
         string ordinaryBlobPath = GetBlobPath(storeRoot, ordinaryManifest);

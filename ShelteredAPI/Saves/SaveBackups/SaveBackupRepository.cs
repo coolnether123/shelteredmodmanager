@@ -45,9 +45,27 @@ namespace ShelteredAPI.Saves.Backups
 
                     EnsureDirectory(_root);
 
-                    List<SaveBackupFileRecord> files = CaptureFiles(target);
+                    bool allBlobsExisted;
+                    List<SaveBackupFileRecord> files = CaptureFiles(target, out allBlobsExisted);
                     if (files.Count == 0)
                         return null;
+
+                    // Reuse only an automatic recovery point whose complete manifest still
+                    // matches. CaptureFiles has already checked each referenced blob on disk.
+                    if (reason == SaveBackupReason.BeforeOverwrite && allBlobsExisted)
+                    {
+                        List<SaveBackupSnapshotRef> history = ReadTimelineSnapshotRefs(GetTimelinePath(target.TimelineKey));
+                        history.Sort(CompareSnapshotRefs);
+                        if (history.Count > 0)
+                        {
+                            SaveBackupSnapshotRef last = history[history.Count - 1];
+                            ManualJsonObject expected = BuildSnapshotManifest(
+                                last.SnapshotId, last.CreatedAtUtc, target, reason, files);
+                            if (last.SnapshotId == Path.GetFileNameWithoutExtension(last.ManifestPath)
+                                && File.ReadAllText(last.ManifestPath) == ManualJson.Serialize(expected, true))
+                                return last.SnapshotId;
+                        }
+                    }
 
                     DateTime createdAt = DateTime.UtcNow;
                     string snapshotId = BuildSnapshotId(createdAt);
@@ -1918,8 +1936,9 @@ namespace ShelteredAPI.Saves.Backups
             }
         }
 
-        private List<SaveBackupFileRecord> CaptureFiles(SaveBackupTarget target)
+        private List<SaveBackupFileRecord> CaptureFiles(SaveBackupTarget target, out bool allBlobsExisted)
         {
+            allBlobsExisted = true;
             List<SaveBackupFileRecord> records = new List<SaveBackupFileRecord>();
             for (int i = 0; i < target.Sources.Count; i++)
             {
@@ -1930,7 +1949,7 @@ namespace ShelteredAPI.Saves.Backups
                 if (source.Kind == SaveBackupSourceKind.File)
                 {
                     if (File.Exists(source.Path))
-                        records.Add(CaptureFile(source.Id, source.Path, Path.GetFileName(source.Path)));
+                        records.Add(CaptureFile(source.Id, source.Path, Path.GetFileName(source.Path), ref allBlobsExisted));
                     continue;
                 }
 
@@ -1942,14 +1961,14 @@ namespace ShelteredAPI.Saves.Backups
                 for (int fileIndex = 0; fileIndex < files.Length; fileIndex++)
                 {
                     string file = files[fileIndex];
-                    records.Add(CaptureFile(source.Id, file, GetRelativePath(source.Path, file)));
+                    records.Add(CaptureFile(source.Id, file, GetRelativePath(source.Path, file), ref allBlobsExisted));
                 }
             }
 
             return records;
         }
 
-        private SaveBackupFileRecord CaptureFile(string sourceId, string path, string relativePath)
+        private SaveBackupFileRecord CaptureFile(string sourceId, string path, string relativePath, ref bool allBlobsExisted)
         {
             byte[] bytes = File.ReadAllBytes(path);
             string hash = ComputeSha256(bytes);
@@ -1967,6 +1986,7 @@ namespace ShelteredAPI.Saves.Backups
             }
             else
             {
+                allBlobsExisted = false;
                 EnsureDirectory(Path.GetDirectoryName(blobPath));
                 string codecTemporaryPath = blobPath + "." + Guid.NewGuid().ToString("N") + ".codec.tmp";
                 try
