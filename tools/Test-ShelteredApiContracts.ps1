@@ -363,7 +363,8 @@ Assert-Contains "save protection behavior" $saveProtection "VanillaSaveRouting\.
 Assert-Contains "save protection behavior" $saveProtection "SaveStorageRouter\.UpdateSlotManifest\(context\.ScenarioId,\s*context\.AbsoluteSlot" "save protection must write manifests through the resolved scenario context."
 Assert-Contains "save manifest facts" $saveModels 'public string saveScopeId;.*public string saveId;.*public string customScenarioId;.*public string modApiVersion;.*public string shelteredApiVersion;.*public bool hasMapSize;.*public int mapSize;.*public string queueFactsStatus\s*=.*public string restoreFactsStatus\s*=' "slot manifests must retain concrete save, API, map, queue, and restore fact fields."
 Assert-Contains "save manifest facts" $saveModels "public string requiredModApiVersion;.*public string requiredShelteredApiVersion;" "saved mod records must retain effective API compatibility declarations."
-Assert-Contains "save manifest facts" $saveMetadataReader "target\.hasMapSizeMetadata\s*=\s*HasElement\(document,\s*""mapSize""\)" "map-size facts must be recorded only when map metadata exists in the saved XML."
+$readSaveFields = Read-ContractMethod $saveMetadataReader 'private static void ReadFields('
+Assert-Contains "save manifest facts" $readSaveFields 'string mapSize\s*=\s*read\("mapSize"\);\s*target\.hasMapSizeMetadata\s*=\s*mapSize\s*!=\s*null;' "map-size facts must be recorded only when map metadata exists in the saved XML."
 Assert-Contains "save manifest facts" $saveRegistry "SaveManifestFacts\.ApplyStorageIdentityFacts\(manifest,\s*scenarioId,\s*absoluteSlot\)" "all persisted slot manifests must receive routed save identity and restore facts."
 Assert-Contains "scenario save active directory scope" $saveRegistry 'Directory\.GetDirectories\(scenarioRoot, "\*", SearchOption\.TopDirectoryOnly\).*TryGetActiveSlotNumber\(scenarioRoot, dir.*Path\.GetDirectoryName\(candidate\).*directoryName\[0\] == ''_''' "scenario save enumeration must accept only direct active Slot_* children and exclude trash/quarantine descendants."
 Assert-Contains "save manifest facts" $saveRegistry 'root\.Set\("modApiVersion".*root\.Set\("shelteredApiVersion".*root\.Set\("queueFactsStatus".*root\.Set\("restoreFactsStatus"' "new manifest fields must be serialized additively."
@@ -773,8 +774,10 @@ Assert-Contains "Unity log filtering" $pluginRunner "UnityLogFilter\.LogSuppress
 Assert-Contains "Unity log filtering" $shelteredLogNormalizers "type == LogType\.Exception \|\| type == LogType\.Error \|\| type == LogType\.Assert" "Sheltered suppression normalizers must be severity-aware."
 
 Assert-Contains "Nexus verification" $nexusInstallService "VerifyInstalledMod" "Nexus install flow must verify the copied install before reporting success."
-Assert-Contains "Nexus verification" $nexusInstallService "RestoreBackupAfterFailedInstall\(targetPath,\s*backupPath" "Nexus verification failure must roll back the failed install."
-Assert-Contains "Nexus verification" $nexusInstallService "Removed failed install" "Nexus verification failure without a backup must report that it removed the failed install."
+$publishNexusPackage = Read-ContractMethod $nexusInstallService 'private bool PublishVerifiedPackage('
+Assert-Contains "Nexus replacement rollback" $publishNexusPackage 'Directory\.Move\(target, backup\);.*catch \(Exception ex\).*if \(preserveJournal\).*if \(published\)\s*Directory\.Move\(target, payload\);\s*Directory\.Move\(backup, target\);.*Backup restored after failed install\.' "a failed swap after backing up the installed mod must restore it and report the restoration."
+$installNexusPackage = Read-ContractMethod $nexusInstallService 'private NexusInstallResult InstallNexusPackage('
+Assert-Contains "Nexus staged verification failure" $installNexusPackage 'if \(!VerifyInstalledMod\(sourceModRoot, stagedPath, [^\r\n]+\)\)\s*\{\s*errorMessage = "Install verification failed: " \+ errorMessage;\s*return null;\s*\}.*if \(!PublishVerifiedPackage\(.*finally\s*\{\s*if \(!preserveJournal\)\s*TryDeleteDirectory\(attempt\);' "failed verification must report the error and clean up staging before publishing any mod, including on a fresh install."
 Assert-Contains "Nexus verification" $nexusInstallService "VerifyCopiedFiles" "Nexus install verification must compare extracted files to installed files."
 Assert-Contains "Nexus verification" $nexusModsTab "Install verified:" "Nexus UI must surface install verification details."
 
