@@ -34,6 +34,11 @@ namespace ShelteredAPI.UI.Compatibility
         /// </summary>
         public static UIButton CloneButton(UIButton template, Transform parent, string text)
         {
+            return CloneButton(template, parent, text, false);
+        }
+
+        internal static UIButton CloneButton(UIButton template, Transform parent, string text, bool menu)
+        {
             if (template == null || parent == null) return null;
 
             var templateGO = template.gameObject;
@@ -48,7 +53,7 @@ namespace ShelteredAPI.UI.Compatibility
             cloneGO.transform.localScale = templateGO.transform.localScale;
             cloneGO.layer = parent.gameObject.layer;
 
-            StripClonedButtonBehaviors(cloneGO);
+            StripClonedButtonBehaviors(cloneGO, menu);
 
             var btn = cloneGO.GetComponent<UIButton>();
             if (btn != null && btn.onClick != null) btn.onClick.Clear();
@@ -165,7 +170,7 @@ namespace ShelteredAPI.UI.Compatibility
             return clone;
         }
 
-        private static void StripClonedButtonBehaviors(GameObject cloneGO)
+        private static void StripClonedButtonBehaviors(GameObject cloneGO, bool menu = false)
         {
             if (cloneGO == null)
                 return;
@@ -183,10 +188,20 @@ namespace ShelteredAPI.UI.Compatibility
             {
                 if (listener == null) continue;
                 ShelteredAPI.UI.Internal.UIExtensionService.ClearEventListenerDelegates(listener);
+                if (menu && listener.gameObject == cloneGO) continue;
                 listener.enabled = false;
                 UnityEngine.Object.Destroy(listener);
             }
-            foreach (var navigation in cloneGO.GetComponentsInChildren<UIKeyNavigation>(true)) UnityEngine.Object.Destroy(navigation);
+            foreach (var navigation in cloneGO.GetComponentsInChildren<UIKeyNavigation>(true))
+            {
+                if (menu && navigation.gameObject == cloneGO)
+                {
+                    navigation.startsSelected = false;
+                    navigation.onClick = null;
+                    navigation.ignoreJoystickVertical = false;
+                }
+                else UnityEngine.Object.Destroy(navigation);
+            }
 
             MonoBehaviour[] behaviours = cloneGO.GetComponentsInChildren<MonoBehaviour>(true);
             for (int i = 0; i < behaviours.Length; i++)
@@ -195,7 +210,8 @@ namespace ShelteredAPI.UI.Compatibility
                 if (behaviour == null)
                     continue;
 
-                if (behaviour is UIButton || behaviour is UIWidget || behaviour is UIPanel)
+                if (behaviour is UIButton || behaviour is UIWidget || behaviour is UIPanel ||
+                    (menu && (behaviour is UIKeyNavigation || behaviour is UIEventListener) && behaviour.gameObject == cloneGO))
                     continue;
 
                 behaviour.enabled = false;

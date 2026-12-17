@@ -19,6 +19,8 @@ namespace ShelteredAPI.Scenarios.Presentation.Selection
     /// </summary>
     internal sealed class ScenarioBookBrowserPanel : MonoBehaviour
     {
+        private void Awake() { ShelteredMenu.Attach(gameObject, BackOrClose); }
+
         internal const int RowsPerPage = 4;
         internal const int LibraryRowsPerPage = 4;
         internal const int SaveRowsPerPage = 4;
@@ -164,7 +166,7 @@ namespace ShelteredAPI.Scenarios.Presentation.Selection
                 return;
             }
             if (_pageTurn != null)
-                _pageTurn.HandlePageInput(GetPageCount(), null, ChangePage);
+                if (ShelteredMenu.OwnsPage(gameObject)) _pageTurn.HandlePageInput(GetPageCount(), null, ChangePage);
         }
 
         private void ChangePage(int delta)

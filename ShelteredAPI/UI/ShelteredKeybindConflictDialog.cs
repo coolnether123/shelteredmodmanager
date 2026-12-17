@@ -14,6 +14,8 @@ namespace ShelteredAPI.UI
     /// </summary>
     internal sealed class ShelteredKeybindConflictDialog : MonoBehaviour
     {
+        private void Awake() { ShelteredMenu.Attach(gameObject, Cancel); }
+
         private static GameObject _instance;
         private static int _lastClosedFrame = -1;
 

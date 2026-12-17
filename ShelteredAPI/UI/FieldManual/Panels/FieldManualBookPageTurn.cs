@@ -89,6 +89,13 @@ namespace ShelteredAPI.UI.FieldManual.Panels
                 return true;
             }
 
+            if (ShelteredMenu.Controller)
+            {
+                int delta = ShelteredMenu.PageDelta;
+                if (delta != 0) changePage(delta);
+                return delta != 0;
+            }
+
             float horizontal = PlatformInput.GetAxis(PlatformInput.MenuInputAxis.UIhorizontal);
             if (!_controllerAxisButtonDown)
             {

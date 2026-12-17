@@ -7,7 +7,7 @@ Start with the [Quickstart](Quickstart.md). It builds and packages a plugin with
 1. [Plugin lifecycle and packaging](how%20to%20develop%20a%20plugin.md)
 2. [Core ModAPI services](ModAPI_Developer_Guide.md)
 3. [Settings and per-save data](SETTINGS.md), then [advanced Spine settings](Spine_Settings_Guide.md)
-4. [Choosing a ShelteredAPI facade](ShelteredAPI_Guide.md), [events](Events_Guide.md) and [keybindings](Input_Keybindings_Guide.md)
+4. [Choosing a ShelteredAPI facade](ShelteredAPI_Guide.md), [events](Events_Guide.md) and [keybindings](Input_Keybindings_Guide.md) and [controller navigation](Input_Keybindings_Guide.md#controller-navigation)
 5. [Harmony patches](how%20to%20develop%20a%20patch%20with%20harmony.md), [shared mod hooks](Shared_Mod_Hooks_Guide.md) and [transpiler debugging](Transpiler_and_Debugging_Guide.md)
 6. Pick the guide for your feature. [Content registration](ShelteredAPI_Content_Guide.md), [data-only content packs](Content_Workshop_Guide.md), [characters](ShelteredAPI_Characters_Guide.md), [UI and stores](ShelteredAPI_Runtime_UI_Stores_Guide.md) and [custom scenarios](Custom_Scenarios_Guide.md).
 7. [Troubleshoot a plugin](API_Troubleshooting.md)

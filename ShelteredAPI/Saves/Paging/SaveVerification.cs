@@ -135,6 +135,7 @@ namespace ShelteredAPI.Saves.Paging
                     uiBtn.tweenTarget = iconGO; 
                     
                     _slotIcons[btn] = iconGO;
+                    SlotMenuLink.Bind(btn, iconGO);
                 }
                 else
                 {
@@ -425,6 +426,7 @@ namespace ShelteredAPI.Saves.Paging
             uiBtn.tweenTarget = iconGO;
 
             _slotIcons[btn] = iconGO;
+            SlotMenuLink.Bind(btn, iconGO);
             return iconGO;
         }
 

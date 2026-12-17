@@ -19,6 +19,49 @@ namespace ShelteredAPI.Harmony
         StartupTiming = PatchStartupTiming.MenuCritical)]
     internal static class PlatformInputKeybindPatches
     {
+        [HarmonyPatch(typeof(UICamera), "ProcessOthers")]
+        [HarmonyPrefix]
+        private static bool RouteMenuInput() { return !ShelteredMenu.Blocking; }
+
+        [HarmonyPatch(typeof(UIPanelManager), "Update")]
+        [HarmonyPrefix]
+        private static bool RoutePanelInput() { return !ShelteredMenu.Blocking; }
+
+        [HarmonyPatch(typeof(PlatformInput_XBoxOne), "GetButtonDown", new System.Type[] { typeof(PlatformInput.InputButton) })]
+        [HarmonyPrefix]
+        private static bool BlockGameGetButtonDown() { return !ShelteredMenu.Blocking; }
+
+        [HarmonyPatch(typeof(PlatformInput_XBoxOne), "GetButtonUp", new System.Type[] { typeof(PlatformInput.InputButton) })]
+        [HarmonyPrefix]
+        private static bool BlockGameGetButtonUp() { return !ShelteredMenu.Blocking; }
+
+        [HarmonyPatch(typeof(PlatformInput_XBoxOne), "GetButtonHeld", new System.Type[] { typeof(PlatformInput.InputButton) })]
+        [HarmonyPrefix]
+        private static bool BlockGameGetButtonHeld() { return !ShelteredMenu.Blocking; }
+
+        [HarmonyPatch(typeof(PlatformInput_XBoxOne), "GetInputAxis", new System.Type[] { typeof(PlatformInput.MenuInputAxis) })]
+        [HarmonyPostfix]
+        private static void MenuDirections(PlatformInput.MenuInputAxis axis, ref float __result, string ___activePadPrefix)
+        {
+            if (!ShelteredMenu.Controller || Mathf.Abs(__result) >= 0.5f) return;
+            var owner = UIPanelManager.instance == null ? null : UIPanelManager.instance.GetTopPanel();
+            if (!ShelteredMenu.Blocking && !(owner is MainMenu) && !(owner is SlotSelectionPanel) && !(owner is ScenarioSelectionPanel)) return;
+            bool vertical = axis == PlatformInput.MenuInputAxis.UIvertical;
+            if (!vertical && axis != PlatformInput.MenuInputAxis.UIhorizontal) return;
+            if (!ShelteredMenu.Blocking && UnityEngine.Input.GetKey(vertical ? KeyCode.UpArrow : KeyCode.RightArrow)) __result = 1f;
+            else if (!ShelteredMenu.Blocking && UnityEngine.Input.GetKey(vertical ? KeyCode.DownArrow : KeyCode.LeftArrow)) __result = -1f;
+            else
+            {
+                float pad = UnityEngine.Input.GetAxisRaw(___activePadPrefix + (vertical ? "DPadVertical" : "DPadHorizontal"));
+                if (Mathf.Abs(pad) >= 0.5f) __result = pad;
+                else
+                {
+                    float stick = PlatformInput.GetAxisRaw(vertical ? PlatformInput.InputAxis.CursorVertical : PlatformInput.InputAxis.CursorHorizontal);
+                    if (Mathf.Abs(stick) >= 0.5f) __result = stick;
+                }
+            }
+        }
+
         private const float AxisEpsilon = 0.001f;
         private const float FullUiMinX = -10000f;
         private const float FullUiMaxX = 10000f;

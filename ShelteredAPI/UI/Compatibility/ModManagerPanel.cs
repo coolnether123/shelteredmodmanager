@@ -261,6 +261,13 @@ namespace ShelteredAPI.UI.Compatibility
             UpdateModScrollControls();
         }
 
+        private void Update()
+        {
+            if (!ShelteredMenu.Controller || !ShelteredMenu.OwnsPage(gameObject)) return;
+            int delta = ShelteredMenu.PageDelta;
+            if (delta != 0) ScrollModList(delta);
+        }
+
         private void ScrollModList(int delta)
         {
             if (_scrollHelper != null && _scrollHelper.ScrollBy(delta))
@@ -790,6 +797,7 @@ namespace ShelteredAPI.UI.Compatibility
         public override void OnShow()
         {
             IsShowingModManager = true;
+            ShelteredMenu.Attach(gameObject, OnCancel);
             base.OnShow();
             if (_tween != null) _tween.PlayForward();
         }
@@ -797,12 +805,16 @@ namespace ShelteredAPI.UI.Compatibility
         public override void OnHide(bool hiddenForPopup)
         {
             IsShowingModManager = false;
+            var menu = GetComponent<ShelteredMenu>();
+            if (menu != null) menu.enabled = false;
             base.OnHide(hiddenForPopup);
         }
 
         public override void OnClose()
         {
             IsShowingModManager = false;
+            var menu = GetComponent<ShelteredMenu>();
+            if (menu != null) menu.enabled = false;
             base.OnClose();
         }
 

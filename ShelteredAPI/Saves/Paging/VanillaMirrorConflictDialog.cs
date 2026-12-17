@@ -8,6 +8,8 @@ namespace ShelteredAPI.Saves.Paging
 {
     internal sealed class VanillaMirrorConflictDialog : MonoBehaviour
     {
+        private void Awake() { ShelteredMenu.Attach(gameObject, Cancel); }
+
         private const int WINDOW_WIDTH = 760;
         private const int WINDOW_HEIGHT = 360;
 

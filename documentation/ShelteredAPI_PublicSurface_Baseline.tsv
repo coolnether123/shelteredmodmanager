@@ -337,3 +337,4 @@ interface	ShelteredAPI.Scenarios.Public	IScenarioPreviewSession	ShelteredAPI/Sce
 class	ShelteredAPI.Events	CharacterDeathEventArgs	ShelteredAPI/Events/GameEvents.cs	Native death identities and cause exposed through the existing ShelteredEvents facade.
 class	ShelteredAPI.Events	ObjectDegradingEventArgs	ShelteredAPI/Events/GameEvents.cs	Ordered mutable timed-wear arguments for the existing ShelteredEvents facade.
 class	ShelteredAPI.Map	MapSizePolicy	ShelteredAPI/Map/MapGenerationPolicies.cs	Size contribution extending the existing map generation policy registry.
+class	ShelteredAPI	ShelteredMenu	ShelteredAPI/UI/ShelteredMenu.cs	Controller navigation for mod dialogs and commands on native panels.

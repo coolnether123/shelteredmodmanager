@@ -61,6 +61,9 @@
   <ItemGroup>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="UI\MenuAction.cs" />
+    <Compile Include="Saves\Paging\SlotMenuLink.cs" />
+    <Compile Include="UI\ShelteredMenu.cs" />
     <Compile Include="Adapters\GameHelperExtensions.cs" />
     <Compile Include="Actors\ActorSystem.cs" />
     <Compile Include="Actors\Authoring\ActorAuthoringCapabilityRegistry.cs" />

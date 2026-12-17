@@ -82,7 +82,7 @@ namespace ShelteredAPI.UI.Spine
             // Avoid instantly re-capturing the click/keypress that opened capture.
             if ((Time.realtimeSinceStartup - _captureStartedAt) < 0.05f) return;
 
-            if (UnityEngine.Input.GetKeyDown(KeyCode.Escape))
+            if (UnityEngine.Input.GetKeyDown(KeyCode.Escape) || (ShelteredMenu.Controller && PlatformInput.GetButtonUp(PlatformInput.MenuInputButton.UIcancel)))
             {
                 CancelCapture(true);
                 return;
@@ -91,6 +91,7 @@ namespace ShelteredAPI.UI.Spine
             for (int i = 0; i < AllCodes.Length; i++)
             {
                 KeyCode code = AllCodes[i];
+                if (ShelteredMenu.Controller && (int)code >= (int)KeyCode.JoystickButton0 && ((int)code - (int)KeyCode.JoystickButton0) % 20 == 1) continue;
                 if (code == KeyCode.None || code == KeyCode.Escape) continue;
 
                 if (UnityEngine.Input.GetKeyDown(code))

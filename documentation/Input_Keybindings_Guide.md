@@ -9,6 +9,29 @@ Sheltered Mod Manager v2.0 exposes rebindable controls through a split runtime:
 
 Use `ModAPI.InputActions` when your mod needs a configurable action. Reference `ShelteredAPI.dll` only when you need Sheltered-specific action ids, context lookup, or runtime tuning through `ShelteredAPI.Input.ShelteredInput`.
 
+## Controller navigation
+
+Use `ShelteredAPI.ShelteredMenu` from `SMM/bin/ShelteredAPI.dll` for in-game menus. No direct ModAPI calls are needed for controller support. Standard mod settings already support the pad.
+
+For a custom NGUI window, attach once to its active root. Make each target a child with an enabled BoxCollider and a UIButton click delegate, a UIEventListener click handler or a UIInput. Disable the collider or deactivate the object while the action is unavailable.
+
+```csharp
+using ShelteredAPI;
+
+var menu = ShelteredMenu.Attach(window, () => window.SetActive(false));
+UIEventListener.Get(applyButton).onClick = go => ApplyChanges();
+```
+
+Only the top window handles input. The d-pad or left stick moves the outline. Y cycles through all targets, including overlapping controls. A clicks the selected control. B cancels editing or closes one window. When editing a value, use the directions to pick a character, A to append, X to delete and Y to apply. Deactivate or destroy the root when closing it. `menu.Focused` returns the current target. For a paged window, read `ShelteredMenu.PageDelta` once in Update when `menu.HasFocus` is true. LB returns -1 and RB returns 1. Both pressed together return zero. Use `PreviousPrompt` and `NextPrompt` when `Controller` is true, and keep your existing labels otherwise.
+
+When adding a control to a vanilla panel or the HUD, register the same callback used by its mouse button.
+
+```csharp
+ShelteredMenu.RegisterAction(nextArrow, "Next expedition page", ShowNextPage);
+```
+
+Click the right stick (RS) to select a mod action and click it again to cycle. A runs the highlighted command and B leaves the list. Registering again replaces that target's handler. Keep each target under its owning panel and hide or disable it when the action is unavailable. The handler should recheck that its target is still valid before changing game state.
+
 ## Registering a mod action
 
 Register actions during plugin initialization/startup before players open the Controls UI:

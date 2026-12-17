@@ -8,6 +8,8 @@ namespace ShelteredAPI.UI.Compatibility
     // Disabled pending a supported color-picker entry point.
     internal class ModColorPickerPanel : MonoBehaviour
     {
+        private void Awake() { ShelteredMenu.Attach(gameObject, Close); }
+
         private static void Log(string msg) { MMLog.Write($"[ModColorPicker] {msg}"); }
         
         private static GameObject _instance;
@@ -313,6 +315,14 @@ namespace ShelteredAPI.UI.Compatibility
             root.AddComponent<BoxCollider>().size = new Vector3(SV_SIZE, SV_SIZE, 1);
             var listener = UIEventListener.Get(root);
             listener.onDrag += (go, delta) => OnSVInput();
+            root.AddComponent<MenuAdjustment>().Change = (x, y) =>
+            {
+                _s = Mathf.Clamp01(_s + x * 0.01f);
+                _v = Mathf.Clamp01(_v + y * 0.01f);
+                _currentColor = Color.HSVToRGB(_h, _s, _v);
+                _currentColor.a = _a;
+                SyncAndRefresh();
+            };
             listener.onPress += (go, pressed) => { if(pressed) OnSVInput(); };
 
             _svKnob = UIUtil.CreateFlatTexture(root, 10, 10, Color.white);
@@ -341,6 +351,13 @@ namespace ShelteredAPI.UI.Compatibility
             root.AddComponent<BoxCollider>().size = new Vector3(BAR_WIDTH, BAR_HEIGHT, 1);
             var listener = UIEventListener.Get(root);
             listener.onDrag += (go, delta) => OnHueInput();
+            root.AddComponent<MenuAdjustment>().Change = (x, y) =>
+            {
+                _h = Mathf.Clamp01(_h + (x + y) / 360f);
+                _currentColor = Color.HSVToRGB(_h, _s, _v);
+                _currentColor.a = _a;
+                SyncAndRefresh();
+            };
             listener.onPress += (go, pressed) => { if(pressed) OnHueInput(); };
 
             _hueKnob = UIUtil.CreateFlatTexture(root, BAR_WIDTH + 4, 4, Color.black);
@@ -366,6 +383,13 @@ namespace ShelteredAPI.UI.Compatibility
             root.AddComponent<BoxCollider>().size = new Vector3(BAR_WIDTH, BAR_HEIGHT, 1);
             var listener = UIEventListener.Get(root);
             listener.onDrag += (go, delta) => OnAlphaInput();
+            root.AddComponent<MenuAdjustment>().Change = (x, y) =>
+            {
+                _a = Mathf.Clamp01(_a + (x + y) / 255f);
+                _currentColor = Color.HSVToRGB(_h, _s, _v);
+                _currentColor.a = _a;
+                SyncAndRefresh();
+            };
             listener.onPress += (go, pressed) => { if(pressed) OnAlphaInput(); };
 
             _alphaKnob = UIUtil.CreateFlatTexture(root, BAR_WIDTH + 4, 4, Color.white);

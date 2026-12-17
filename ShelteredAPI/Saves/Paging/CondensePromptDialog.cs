@@ -13,6 +13,8 @@ namespace ShelteredAPI.Saves.Paging
     /// </summary>
     internal class CondensePromptDialog : MonoBehaviour
     {
+        private void Awake() { ShelteredMenu.Attach(gameObject, delegate { SaveCondenseManager.OnUserChoice(false, false); Close(); }); }
+
         private static GameObject _instance;
         
         private const int WINDOW_WIDTH = 620;

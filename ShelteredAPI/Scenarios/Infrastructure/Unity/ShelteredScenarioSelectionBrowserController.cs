@@ -161,7 +161,17 @@ namespace ShelteredAPI.Scenarios.Infrastructure.Unity
             if (_states.TryGetValue(panel.GetInstanceID(), out state))
             {
                 if (state != null && state.HubButton != null && state.HubButton.gameObject != null)
+                {
+                    var nav = state.HubButton.GetComponent<UIKeyNavigation>();
+                    if (nav != null && nav.onUp != null)
+                    {
+                        var previous = nav.onUp.GetComponent<UIKeyNavigation>();
+                        if (previous != null && previous.onDown == nav.gameObject) previous.onDown = nav.onDown;
+                        var next = nav.onDown != null ? nav.onDown.GetComponent<UIKeyNavigation>() : null;
+                        if (next != null && next.onUp == nav.gameObject) next.onUp = nav.onUp;
+                    }
                     UnityEngine.Object.Destroy(state.HubButton.gameObject);
+                }
                 _states.Remove(panel.GetInstanceID());
             }
 
@@ -181,12 +191,27 @@ namespace ShelteredAPI.Scenarios.Infrastructure.Unity
         private static UIButton CloneHubButton(UIButton source)
         {
             Transform parent = source.transform.parent;
-            UIButton button = UIUtil.CloneButton(source, parent, string.Empty);
+            UIButton button = UIUtil.CloneButton(source, parent, string.Empty, true);
             if (button == null || button.gameObject == null)
                 return null;
 
             button.gameObject.name = "ShelteredAPI_CustomScenarios_HubButton";
             button.gameObject.SetActive(true);
+            var sourceNav = source.GetComponent<UIKeyNavigation>();
+            if (sourceNav != null)
+            {
+                var hubNav = button.GetComponent<UIKeyNavigation>();
+                hubNav.constraint = UIKeyNavigation.Constraint.Explicit;
+                hubNav.onLeft = hubNav.onRight = null;
+                hubNav.onUp = source.gameObject;
+                hubNav.onDown = sourceNav.onDown;
+                sourceNav.onDown = button.gameObject;
+                if (hubNav.onDown != null)
+                {
+                    var next = hubNav.onDown.GetComponent<UIKeyNavigation>();
+                    if (next != null) next.onUp = button.gameObject;
+                }
+            }
             if (button.onClick != null)
                 button.onClick.Clear();
 

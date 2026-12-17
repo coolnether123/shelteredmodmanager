@@ -137,7 +137,10 @@ namespace ShelteredAPI.Saves.Paging
             if (ui.prev != null)
             {
                 UILabel prevLabel = ui.prev.GetComponent<UILabel>();
-                if (prevLabel != null) prevLabel.text = browsingSnapshots && p == 0 ? "< Saves" : "< Prev";
+                if (prevLabel != null) prevLabel.text = ShelteredMenu.Controller
+                    ? ShelteredMenu.PreviousPrompt + (browsingSnapshots && p == 0 ? " Saves" : "")
+                    : browsingSnapshots && p == 0 ? "< Saves" : "< Prev";
+                if (ui.next != null) ui.next.GetComponent<UILabel>().text = ShelteredMenu.Controller ? ShelteredMenu.NextPrompt : "Next >";
             }
             if (ui.label != null)
             {
@@ -150,7 +153,7 @@ namespace ShelteredAPI.Saves.Paging
                 ui.sort.SetActive(browsingSnapshots);
                 UILabel sortLabel = ui.sort.GetComponent<UILabel>();
                 if (sortLabel != null && browsingSnapshots)
-                    sortLabel.text = snapshotSession.SortLabel;
+                    sortLabel.text = (ShelteredMenu.Controller ? "Y  " : "") + snapshotSession.SortLabel;
             }
             if (ui.archiveTitleRoot != null)
             {
@@ -253,7 +256,7 @@ namespace ShelteredAPI.Saves.Paging
             }
         }
 
-        private static void ToggleSnapshotSort(SlotSelectionPanel panel)
+        internal static void ToggleSnapshotSort(SlotSelectionPanel panel)
         {
             if (panel == null || !panel.m_inputEnabled
                 || (SaveManager.instance != null && (SaveManager.instance.isLoading || SaveManager.instance.isDeleting)))

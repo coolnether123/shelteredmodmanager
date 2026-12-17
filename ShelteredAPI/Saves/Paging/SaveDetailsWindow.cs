@@ -17,6 +17,8 @@ namespace ShelteredAPI.Saves.Paging
     /// </summary>
     internal class SaveDetailsWindow : MonoBehaviour
     {
+        private void Awake() { ShelteredMenu.Attach(gameObject, delegate { _onCancel?.Invoke(); Close(); }); }
+
         private static GameObject _instance;
 
         /// <summary>
@@ -808,10 +810,10 @@ namespace ShelteredAPI.Saves.Paging
         {
             if (_items == null || _items.Count == 0) return;
             if (_maxOffset <= 0) return; // No scrolling needed
-            if (!_region.ContainsPointer()) return;
+            if (!ShelteredMenu.Controller && !_region.ContainsPointer()) return;
             
-            float scroll;
-            if (!ScrollInputService.TryGetVerticalScroll(ScrollInputQuery.ForUiRange(_region.MinX, _region.MaxX), out scroll))
+            float scroll = ShelteredMenu.Scroll(this);
+            if (scroll == 0f && !ScrollInputService.TryGetVerticalScroll(ScrollInputQuery.ForUiRange(_region.MinX, _region.MaxX), out scroll))
             {
                 if (UnityEngine.Input.GetKeyDown(KeyCode.UpArrow) || UnityEngine.Input.GetKeyDown(KeyCode.W) || UnityEngine.Input.GetKeyDown(KeyCode.PageUp))
                     scroll = 1f;
@@ -863,10 +865,10 @@ namespace ShelteredAPI.Saves.Paging
             
             float contentHeight = _label.height;
             if (contentHeight <= _clipHeight) return;
-            if (!_region.ContainsPointer()) return;
+            if (!ShelteredMenu.Controller && !_region.ContainsPointer()) return;
             
-            float scroll;
-            if (!ScrollInputService.TryGetVerticalScroll(ScrollInputQuery.ForUiRange(_region.MinX, _region.MaxX), out scroll))
+            float scroll = ShelteredMenu.Scroll(this);
+            if (scroll == 0f && !ScrollInputService.TryGetVerticalScroll(ScrollInputQuery.ForUiRange(_region.MinX, _region.MaxX), out scroll))
             {
                 if (UnityEngine.Input.GetKeyDown(KeyCode.UpArrow) || UnityEngine.Input.GetKeyDown(KeyCode.W) || UnityEngine.Input.GetKeyDown(KeyCode.PageUp))
                     scroll = 1f;

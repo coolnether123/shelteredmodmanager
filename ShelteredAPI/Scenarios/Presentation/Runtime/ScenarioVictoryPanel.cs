@@ -131,6 +131,7 @@ namespace ShelteredAPI.Scenarios.Presentation.Runtime
             note.multiLine = true;
             note.overflowMethod = UILabel.Overflow.ShrinkContent;
 
+            ShelteredMenu.Attach(gameObject, ContinueToMenu);
             _chrome.Buttons.Build(_chrome.Regions.FooterRoot, "ScenarioVictoryContinue", "Continue",
                 new Vector3(0f, -400f, 0f), 220, 58, 23, ContinueToMenu);
         }

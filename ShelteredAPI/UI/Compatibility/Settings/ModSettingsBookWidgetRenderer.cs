@@ -278,6 +278,13 @@ namespace ShelteredAPI.UI.Compatibility.Settings
             };
 
             AddSliderInput(sliderVisual.HitRoot, sliderVisual.HitRoot, min, max, apply);
+            var editor = sliderVisual.HitRoot.AddComponent<MenuText>();
+            editor.Read = () => read().ToString(System.Globalization.CultureInfo.InvariantCulture);
+            editor.Write = text => {
+                float number;
+                if (float.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out number)
+                    && !float.IsNaN(number) && !float.IsInfinity(number)) apply(number);
+            };
             AttachTooltip(sliderVisual.HitRoot, BuildNumericTooltip(def, min, max, snapToInt));
             AttachTooltip(sliderVisual.ThumbRoot, BuildNumericTooltip(def, min, max, snapToInt));
 

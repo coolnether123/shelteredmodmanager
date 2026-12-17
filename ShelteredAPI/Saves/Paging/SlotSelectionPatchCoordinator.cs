@@ -237,6 +237,7 @@ namespace ShelteredAPI.Saves.Paging{
             if (!SaveSnapshotBrowserState.IsActive(panel))
                 return true;
 
+            if (ShelteredMenu.Controller) SlotMenuLink.ReturnToSlot();
             SaveSnapshotBrowserState.Exit(panel);
             panel.RefreshSaveSlotInfo();
             PagingManager.Update(panel);
@@ -586,6 +587,23 @@ namespace ShelteredAPI.Saves.Paging{
 
         internal static void UpdatePostfix(SlotSelectionPanel panel)
         {
+            if (ShelteredMenu.Controller)
+            {
+                if (panel == null || !panel.m_inputEnabled || ShelteredMenu.Blocking ||
+                    UIPanelManager.instance == null || UIPanelManager.instance.GetTopPanel() != panel) return;
+                int delta = ShelteredMenu.PageDelta;
+                if (delta != 0)
+                {
+                    SlotMenuLink.ReturnToSlot();
+                    PagingManager.ChangePage(panel, delta);
+                }
+                else if (SaveSnapshotBrowserState.IsActive(panel) && PlatformInput.GetButtonDown(PlatformInput.MenuInputButton.UIextra2))
+                {
+                    SlotMenuLink.ReturnToSlot();
+                    PagingManager.ToggleSnapshotSort(panel);
+                }
+                return;
+            }
             if (UnityEngine.Input.GetKeyDown(KeyCode.RightArrow))
             {
                 PagingManager.ChangePage(panel, 1);

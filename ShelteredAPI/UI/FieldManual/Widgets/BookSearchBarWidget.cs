@@ -42,6 +42,7 @@ namespace ShelteredAPI.UI.FieldManual.Widgets
         private UILabel _scopeLabel;
         private UILabel _displayLabel;
         private string _placeholder;
+        private Action _notify;
         private bool _hasFocus;
         private bool _evaluatePointerFocus;
 
@@ -115,6 +116,14 @@ namespace ShelteredAPI.UI.FieldManual.Widgets
             _ui.CreateQuad(_inputRoot, "SearchInputPaper", _textures.White, Vector3.zero,
                 inputWidth, inputHeight, InputBackgroundColor, _ui.NextDepth());
             _ui.AddClickCollider(_inputRoot, inputWidth, inputHeight, null);
+            var text = _inputRoot.AddComponent<MenuText>();
+            text.Read = () => Filter;
+            text.Write = value => {
+                Filter = value.Substring(0, Math.Min(_maxLength, value.Length));
+                _hasFocus = false;
+                RefreshDisplay(_placeholder);
+                if (_notify != null) _notify();
+            };
 
             _displayLabel = _ui.CreateLabel(_inputRoot, "SearchText", string.Empty,
                 new Vector3((-inputWidth * 0.5f) + inputPadding, 0f, 0f), 16, Color.white,
@@ -152,6 +161,7 @@ namespace ShelteredAPI.UI.FieldManual.Widgets
 
         public void HandleInput(string placeholder, Action onFilterChanged)
         {
+            _notify = onFilterChanged;
             if (_inputRoot == null || _displayLabel == null)
                 return;
 

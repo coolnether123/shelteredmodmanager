@@ -12,6 +12,8 @@ namespace ShelteredAPI.Saves.Paging
     /// </summary>
     internal class CustomSavesWelcomeDialog : MonoBehaviour
     {
+        private void Awake() { ShelteredMenu.Attach(gameObject, Close); }
+
         private static GameObject _instance;
 
         private const int WINDOW_WIDTH = 920;

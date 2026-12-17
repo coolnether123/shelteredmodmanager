@@ -33,8 +33,8 @@ namespace ShelteredAPI.UI.Internal.ModManager{
             if (_label == null || _label.height <= _clipHeight)
                 return;
 
-            float scroll;
-            if (!ScrollInputService.TryGetVerticalScroll(ScrollInputQuery.ForUiRange(_minX, _maxX), out scroll))
+            float scroll = ShelteredMenu.Scroll(this);
+            if (scroll == 0f && !ScrollInputService.TryGetVerticalScroll(ScrollInputQuery.ForUiRange(_minX, _maxX), out scroll))
             {
                 if (UnityEngine.Input.GetKey(KeyCode.UpArrow) || UnityEngine.Input.GetKey(KeyCode.W) || UnityEngine.Input.GetKey(KeyCode.PageUp))
                     scroll = 3f * Time.unscaledDeltaTime;

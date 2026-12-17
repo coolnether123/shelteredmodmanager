@@ -27,6 +27,8 @@ namespace ShelteredAPI.UI.Compatibility
     /// </summary>
     internal class ModSettingsPanel : MonoBehaviour
     {
+        private void Awake() { ShelteredMenu.Attach(gameObject, OnClose); }
+
         /// <summary>
         /// Raised after the settings panel finishes closing and destroys its runtime root.
         /// </summary>
@@ -374,7 +376,7 @@ namespace ShelteredAPI.UI.Compatibility
         private void HandlePageInput()
         {
             if (_pageTurn != null)
-                _pageTurn.HandlePageInput(_pages.Count, IsPageInputBlocked, ChangePage);
+                if (ShelteredMenu.OwnsPage(gameObject)) _pageTurn.HandlePageInput(_pages.Count, IsPageInputBlocked, ChangePage);
         }
 
         private bool IsPageInputBlocked()

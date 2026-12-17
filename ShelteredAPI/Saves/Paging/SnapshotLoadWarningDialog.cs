@@ -8,6 +8,8 @@ namespace ShelteredAPI.Saves.Paging
 {
     internal class SnapshotLoadWarningDialog : MonoBehaviour
     {
+        private void Awake() { ShelteredMenu.Attach(gameObject, Cancel); }
+
         private const string HideWarningPrefKey = "ModAPI_HideSnapshotBranchWarning";
         private const int WINDOW_WIDTH = 720;
         private const int WINDOW_HEIGHT = 430;

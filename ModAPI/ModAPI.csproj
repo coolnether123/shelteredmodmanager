@@ -57,6 +57,7 @@
     </Reference>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="InputServices\MenuNavigation.cs" />
     <Compile Include="Actors\Abstractions\IActorSystem.cs" />
     <Compile Include="Actors\Abstractions\ActorAdapterBase.cs" />
     <Compile Include="Actors\Authoring\ActorAuthoringCapabilities.cs" />

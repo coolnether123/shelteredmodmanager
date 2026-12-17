@@ -31,6 +31,8 @@ namespace ShelteredAPI.UI.FieldManual.Panels
     /// </summary>
     internal sealed class KeybindsPanelV2 : MonoBehaviour
     {
+        private void Awake() { ShelteredMenu.Attach(gameObject, Close); }
+
         private const int OverlayDepth = 50100;
         private const string OverlayName = "ShelteredAPI_KeybindBookPanel";
         private const int HeaderRowHeight = 32;
@@ -388,7 +390,7 @@ namespace ShelteredAPI.UI.FieldManual.Panels
         private void HandlePageInput()
         {
             if (_pageTurn != null)
-                _pageTurn.HandlePageInput(_pageState.PageCount, KeybindCaptureListener.HasActiveCapture, ChangePage);
+                if (ShelteredMenu.OwnsPage(gameObject)) _pageTurn.HandlePageInput(_pageState.PageCount, KeybindCaptureListener.HasActiveCapture, ChangePage);
         }
 
         private bool MatchesSearch(SettingDefinition def)

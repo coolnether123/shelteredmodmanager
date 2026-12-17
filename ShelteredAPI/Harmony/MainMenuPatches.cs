@@ -91,10 +91,18 @@ namespace ShelteredAPI.Harmony
                 if (templateBtn == null) templateBtn = UIUtil.FindAnyButtonTemplate();
                 if (templateBtn == null) return;
 
-                var modsBtn = UIUtil.CloneButton(templateBtn, table.transform, "Mods");
+                var modsBtn = UIUtil.CloneButton(templateBtn, table.transform, "Mods", true);
                 if (modsBtn != null)
                 {
                     modsBtn.gameObject.name = "Button_Mods";
+                    if (modsBtn.GetComponent<UIKeyNavigation>() == null)
+                        modsBtn.gameObject.AddComponent<UIKeyNavigation>();
+                    foreach (Transform child in table.transform)
+                    {
+                        if (!child.name.Contains("Options")) continue;
+                        modsBtn.transform.SetSiblingIndex(child.GetSiblingIndex() + 1);
+                        break;
+                    }
                     modsBtn.gameObject.layer = table.gameObject.layer;
                     
                     var labels = modsBtn.GetComponentsInChildren<UILabel>(true);

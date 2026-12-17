@@ -77,6 +77,7 @@ namespace ShelteredAPI.Saves.Paging
 
                 GameObject button = GetOrCreateButton(panel, visible.Button);
                 button.SetActive(true);
+                SlotMenuLink.Archive(visible.Button, button);
                 button.transform.localPosition = new Vector3(SnapshotButtonX, 0, -20);
                 buttonsShown++;
 
@@ -99,6 +100,7 @@ namespace ShelteredAPI.Saves.Paging
                 int capTransportSlotNumber = visible.TransportSlotNumber;
                 EventDelegate.Set(button.GetComponent<UIButton>().onClick, () =>
                 {
+                    if (ShelteredMenu.Controller) SlotMenuLink.ReturnToSlot();
                     SaveSnapshotBrowserState.Enter(
                         panel,
                         capTimelineKey,

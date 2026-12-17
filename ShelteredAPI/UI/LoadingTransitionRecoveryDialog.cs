@@ -7,6 +7,8 @@ namespace ShelteredAPI.UI
 {
     internal sealed class LoadingTransitionRecoveryDialog : MonoBehaviour
     {
+        private void Awake() { ShelteredMenu.Attach(gameObject, Close); }
+
         private const int WindowWidth = 760;
         private const int WindowHeight = 500;
         private const int WindowPaddingX = 45;
