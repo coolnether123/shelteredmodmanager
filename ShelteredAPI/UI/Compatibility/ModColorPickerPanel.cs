@@ -158,19 +158,25 @@ namespace ShelteredAPI.UI.Compatibility
 
         private void Close()
         {
-            Log("Closing.");
-            if (_svTexture) Destroy(_svTexture);
-            if (_hueTexture) Destroy(_hueTexture);
-            if (_alphaTexture) Destroy(_alphaTexture);
-            for (int i = 0; i < _chromeTextures.Count; i++)
+            try
             {
-                if (_chromeTextures[i] != null)
-                    Destroy(_chromeTextures[i]);
+                Log("Closing.");
+                if (_svTexture) Destroy(_svTexture);
+                if (_hueTexture) Destroy(_hueTexture);
+                if (_alphaTexture) Destroy(_alphaTexture);
+                for (int i = 0; i < _chromeTextures.Count; i++)
+                {
+                    if (_chromeTextures[i] != null)
+                        Destroy(_chromeTextures[i]);
+                }
+                _chromeTextures.Clear();
+
             }
-            _chromeTextures.Clear();
-            
-            Destroy(gameObject);
-            _instance = null;
+            finally
+            {
+                Destroy(gameObject);
+                _instance = null;
+            }
         }
 
         private void CreateParchmentWindowChrome()

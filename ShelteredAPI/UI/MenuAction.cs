@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace ShelteredAPI
+namespace ShelteredAPI.UI
 {
     // Native panels keep their own navigation. The stick click enters a separate list
     // so that party selection, for example, can continue to use the bumpers.
@@ -15,6 +15,20 @@ namespace ShelteredAPI
         private static int released = -1;
 
         internal static bool Active { get { return current != null || released == Time.frameCount; } }
+
+        private void Awake()
+        {
+            useGUILayout = false;
+            PlatformInput.onInputChanged += InputChanged;
+            InputChanged(PlatformInput.InputMethod);
+        }
+
+        private void OnDestroy() { PlatformInput.onInputChanged -= InputChanged; }
+
+        private void InputChanged(PlatformInput.InputType method)
+        {
+            enabled = method == PlatformInput.InputType.Gamepad;
+        }
 
         private void OnEnable() { items.Add(this); }
         private void OnDisable()
@@ -50,6 +64,29 @@ namespace ShelteredAPI
             return null;
         }
 
+        // Camera and cursor poll Focus in Update. Resolve the shared RS press once,
+        // even when the first reader is LateUpdate on a native panel.
+        private static int checkedFrame = -1;
+        private static MenuAction pending;
+
+        internal static bool ClaimsStick()
+        {
+            if (checkedFrame != Time.frameCount)
+            {
+                checkedFrame = Time.frameCount;
+                pending = null;
+                if (items.Count != 0 && PlatformInput.GetButtonDown(PlatformInput.MenuInputButton.UIextra3))
+                {
+                    var next = Next(current);
+                    if (next != null && (current != null || next.GetComponentInParent<BasePanel>() != null ||
+                        PlatformInput.GetButtonHeld(PlatformInput.InputButton.CameraSpeed) ||
+                        PlatformInput.GetButtonDown(PlatformInput.InputButton.CameraSpeed)))
+                        pending = next;
+                }
+            }
+            return pending != null;
+        }
+
         private void LateUpdate()
         {
             if (items[0] != this) return;
@@ -59,8 +96,7 @@ namespace ShelteredAPI
                 return;
             }
             if (current == null && ShelteredMenu.Blocking) return;
-            if (PlatformInput.GetButtonDown(PlatformInput.MenuInputButton.UIextra3))
-                current = Next(current);
+            if (ClaimsStick() && pending.isActiveAndEnabled && pending.Available()) current = pending;
             if (current == null) return;
             if (PlatformInput.GetButtonUp(PlatformInput.MenuInputButton.UIcancel)) Dismiss();
             else if (PlatformInput.GetButtonUp(PlatformInput.MenuInputButton.UIselect))
@@ -74,10 +110,12 @@ namespace ShelteredAPI
         private void OnGUI()
         {
             if (items[0] != this || !ShelteredMenu.Controller || Event.current.type != EventType.Repaint) return;
-            if (current == null && (ShelteredMenu.Blocking || Next(null) == null)) return;
+            if (current == null && ShelteredMenu.Blocking) return;
+            var target = current ?? Next(null);
+            if (target == null) return;
             if (current != null) ShelteredMenu.Outline(current.GetComponent<BoxCollider>());
             GUI.Box(new Rect(0, Screen.height - 28, Screen.width, 28), current == null ?
-                "RS Mod actions" : current.Label + "    RS Next    A Select    B Back");
+                (target.GetComponentInParent<BasePanel>() == null ? "LT + RS Mod actions" : "RS Mod actions") : current.Label + "    RS Next    A Select    B Back");
         }
     }
 }

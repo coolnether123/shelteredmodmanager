@@ -802,6 +802,13 @@ namespace ShelteredAPI.UI.Compatibility
             if (_tween != null) _tween.PlayForward();
         }
 
+        public override void OnResume()
+        {
+            base.OnResume();
+            IsShowingModManager = true;
+            ShelteredMenu.Attach(gameObject, OnCancel);
+        }
+
         public override void OnHide(bool hiddenForPopup)
         {
             IsShowingModManager = false;

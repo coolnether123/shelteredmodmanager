@@ -4,6 +4,8 @@ using ShelteredAPI.UI.FieldManual.Panels;
 using ShelteredAPI.UI.FieldManual.Primitives;
 using UnityEngine;
 
+using ShelteredAPI.UI;
+
 namespace ShelteredAPI.Scenarios.Presentation.Runtime
 {
     /// <summary>

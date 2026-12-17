@@ -463,14 +463,20 @@ namespace ShelteredAPI.UI.FieldManual.Panels
         {
             if (_isClosing) return;
             _isClosing = true;
-            if (_tooltipDisplay != null) { _tooltipDisplay.Detach(); _tooltipDisplay = null; }
-            if (_tooltipBus != null) { _tooltipBus.Clear(); _tooltipBus = null; }
-            ISettingsProvider2 sp2 = _mod.SettingsProvider as ISettingsProvider2;
-            if (sp2 != null) sp2.Save();
-            if (_chrome != null) { _chrome.Dispose(); _chrome = null; }
-            RaiseClosedOnce();
-            if (_instance != null) Destroy(_instance);
-            _instance = null;
+            try
+            {
+                if (_tooltipDisplay != null) { _tooltipDisplay.Detach(); _tooltipDisplay = null; }
+                if (_tooltipBus != null) { _tooltipBus.Clear(); _tooltipBus = null; }
+                ISettingsProvider2 sp2 = _mod.SettingsProvider as ISettingsProvider2;
+                if (sp2 != null) sp2.Save();
+                if (_chrome != null) { _chrome.Dispose(); _chrome = null; }
+                RaiseClosedOnce();
+            }
+            finally
+            {
+                if (_instance != null) Destroy(_instance);
+                _instance = null;
+            }
         }
 
         private void OnDestroy()

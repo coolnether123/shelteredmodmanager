@@ -8,13 +8,11 @@ function Assert-Link($actual, $expected, $link) {
 }
 
 $nav = [ModAPI.InputServices.MenuNavigation]
-foreach ($pair in @(@('Accept','A'),@('Back','B'),@('Previous','LB'),@('Next','RB'))) {
-    Assert-Link ($nav::Prompt($pair[0])) $pair[1] $pair[0]
-}
 foreach ($pair in @(@($false,$false,0),@($true,$false,-1),@($false,$true,1),@($true,$true,0))) {
     Assert-Link ($nav::Page($pair[0],$pair[1])) $pair[2] 'paging'
 }
-foreach ($pair in @(@(0,1,'Up'),@(0,-1,'Down'),@(1,0,'Right'),@(-1,0,'Left'),@(0.49,0.4,'None'))) {
+foreach ($pair in @(@(0,1,'Up'),@(0,-1,'Down'),@(1,0,'Right'),@(-1,0,'Left'),@(0.49,0.4,'None'),
+    @(-0.5,0,'Left'),@(0,0.5,'Up'),@(0.8,-0.7,'Right'),@(0.6,-0.9,'Down'))) {
     Assert-Link ($nav::Direction($pair[0],$pair[1]).ToString()) $pair[2] 'axis'
 }
 $graph = New-Object 'ModAPI.InputServices.FocusGraph[string]'

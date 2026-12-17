@@ -261,16 +261,21 @@ namespace ShelteredAPI.UI.Compatibility
             if (_isClosing) return;
             _isClosing = true;
 
-            _lastClosedViewMode = _currentViewMode;
-            FlushPendingSettingInputs();
-            SaveCurrentSettings();
-            ModSettingsKeybindStatusReporter.Detach(_keybindStatusController.Report);
-            if (_chrome != null) { _chrome.Dispose(); _chrome = null; }
-
-            Destroy(_instance);
-            _instance = null;
-            if (_activeInstance == this) _activeInstance = null;
-            RaiseClosed();
+            try
+            {
+                _lastClosedViewMode = _currentViewMode;
+                FlushPendingSettingInputs();
+                SaveCurrentSettings();
+                ModSettingsKeybindStatusReporter.Detach(_keybindStatusController.Report);
+                if (_chrome != null) { _chrome.Dispose(); _chrome = null; }
+            }
+            finally
+            {
+                Destroy(_instance);
+                _instance = null;
+                if (_activeInstance == this) _activeInstance = null;
+                RaiseClosed();
+            }
         }
 
         private void OnDestroy()

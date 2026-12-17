@@ -1,10 +1,14 @@
 using UnityEngine;
 
+using ShelteredAPI.UI;
+
 namespace ShelteredAPI.Saves.Paging
 {
     internal sealed class SlotMenuLink : MonoBehaviour
     {
         private GameObject slot;
+
+        private void Awake() { useGUILayout = false; }
 
         internal static void Bind(SaveSlotButton button, GameObject icon)
         {
@@ -28,7 +32,11 @@ namespace ShelteredAPI.Saves.Paging
             var slotNav = button.GetComponent<UIKeyNavigation>();
             if (slotNav == null || slotNav.onLeft == null) return;
             var icon = slotNav.onLeft;
-            icon.GetComponent<UIKeyNavigation>().onLeft = archive;
+            var link = icon.GetComponent<SlotMenuLink>();
+            if (link == null || link.slot != button.gameObject) return;
+            var nav = icon.GetComponent<UIKeyNavigation>();
+            if (nav == null) return;
+            nav.onLeft = archive;
             Connect(archive, button.gameObject).onRight = icon;
         }
 

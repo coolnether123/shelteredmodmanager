@@ -7,6 +7,8 @@ using ShelteredAPI.Debugging;
 using UnityEngine;
 
 
+using ShelteredAPI.UI;
+
 namespace ShelteredAPI.Harmony
 {
     /// <summary>
@@ -29,7 +31,11 @@ namespace ShelteredAPI.Harmony
 
         [HarmonyPatch(typeof(PlatformInput_XBoxOne), "GetButtonDown", new System.Type[] { typeof(PlatformInput.InputButton) })]
         [HarmonyPrefix]
-        private static bool BlockGameGetButtonDown() { return !ShelteredMenu.Blocking; }
+        private static bool BlockGameGetButtonDown(PlatformInput.InputButton button)
+        {
+            return !ShelteredMenu.Blocking && !(button == PlatformInput.InputButton.Focus &&
+                ShelteredMenu.Controller && MenuAction.ClaimsStick());
+        }
 
         [HarmonyPatch(typeof(PlatformInput_XBoxOne), "GetButtonUp", new System.Type[] { typeof(PlatformInput.InputButton) })]
         [HarmonyPrefix]

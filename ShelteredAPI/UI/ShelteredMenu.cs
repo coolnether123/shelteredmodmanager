@@ -4,7 +4,7 @@ using ModAPI.InputServices;
 using ShelteredAPI.UI.Spine;
 using UnityEngine;
 
-namespace ShelteredAPI
+namespace ShelteredAPI.UI
 {
     /// <summary>Controller support for NGUI menus. Attach once to the root of a modal window.</summary>
     public sealed class ShelteredMenu : MonoBehaviour
@@ -22,8 +22,8 @@ namespace ShelteredAPI
         private const string Alphabet = " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,-+_#:/!?";
 
         public static bool Controller { get { return PlatformInput.InputMethod == PlatformInput.InputType.Gamepad; } }
-        public static string PreviousPrompt { get { return MenuNavigation.Prompt(MenuButton.Previous); } }
-        public static string NextPrompt { get { return MenuNavigation.Prompt(MenuButton.Next); } }
+        public static string PreviousPrompt { get { return "LB"; } }
+        public static string NextPrompt { get { return "RB"; } }
         public static int PageDelta
         {
             get
@@ -58,7 +58,15 @@ namespace ShelteredAPI
             return menu;
         }
 
-        private void OnEnable() { stack.Add(this); consumed = Time.frameCount; }
+        private MessageBox coveredBox;
+
+        private void OnEnable()
+        {
+            useGUILayout = false;
+            coveredBox = UIPanelManager.instance == null ? null : UIPanelManager.instance.GetTopPanel() as MessageBox;
+            stack.Add(this);
+            consumed = Time.frameCount;
+        }
         private void OnDisable()
         {
             stack.Remove(this);
@@ -72,9 +80,15 @@ namespace ShelteredAPI
             get
             {
                 if (stack.Count == 0) return null;
-                // Confirmation dialogs pushed by the game must receive their own A/B events.
-                if (UIPanelManager.instance != null && UIPanelManager.instance.GetTopPanel() is MessageBox) return null;
-                return stack[stack.Count - 1];
+                for (int i = stack.Count - 1; i >= 0; --i)
+                {
+                    var menu = stack[i];
+                    if (menu == null || !menu.enabled || !menu.gameObject.activeInHierarchy) continue;
+                    // A new confirmation owns A/B. A box underneath this overlay does not.
+                    var box = UIPanelManager.instance == null ? null : UIPanelManager.instance.GetTopPanel() as MessageBox;
+                    return box != null && box != menu.coveredBox ? null : menu;
+                }
+                return null;
             }
         }
 
@@ -122,7 +136,16 @@ namespace ShelteredAPI
                 consumed = Time.frameCount;
                 if (adjusting != null) adjusting = null;
                 else if (submit != null) submit = null;
-                else back();
+                else
+                {
+                    try { back(); }
+                    catch
+                    {
+                        // A third-party close handler must not leave a permanent input blocker.
+                        if (this != null) gameObject.SetActive(false);
+                        throw;
+                    }
+                }
                 return;
             }
 

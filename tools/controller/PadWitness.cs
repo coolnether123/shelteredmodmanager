@@ -5,12 +5,13 @@ using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using ModAPI.Core;
-using ShelteredAPI;
+using ShelteredAPI.UI;
 using UnityEngine;
 
 public class PadWitness : IModPlugin
 {
     static string receipt;
+    static bool trigger;
     static string key = "";
     static float x, y;
     static string source = "UI";
@@ -32,6 +33,7 @@ public class PadWitness : IModPlugin
     }
     public static float GetAxisRaw(string name)
     {
+        if(name.EndsWith("Zoom")) return trigger ? -1 : 0;
         return name.EndsWith(source+"Horizontal") ? x : name.EndsWith(source+"Vertical") ? y : 0;
     }
 
@@ -60,6 +62,8 @@ public class PadWitness : IModPlugin
             harmony.Patch(typeof(PlatformInput_XBoxOne).GetMethod(name,new[]{name=="GetInputAxis"?typeof(PlatformInput.MenuInputAxis):typeof(PlatformInput.MenuInputButton)}),
                 null,null,new HarmonyMethod(typeof(PadWitness).GetMethod("VirtualPad")));
         var stub = new HarmonyMethod(typeof(PadWitness).GetMethod("VirtualPad"));
+        harmony.Patch(typeof(PlatformInput_XBoxOne).GetMethod("UpdateInput"),null,null,stub);
+        harmony.Patch(typeof(PlatformInput_XBoxOne).GetMethod("GetButtonDown",new[]{typeof(PlatformInput.InputButton)}),null,null,stub);
         harmony.Patch(typeof(PlatformInput_XBoxOne).GetMethod("GetInputAxisRaw",new[]{typeof(PlatformInput.InputAxis)}),null,null,stub);
         harmony.Patch(AccessTools.Method(typeof(ShelteredMenu).Assembly.GetType("ShelteredAPI.Harmony.PlatformInputKeybindPatches"),"MenuDirections"),null,null,stub);
         context.StartCoroutine(Watch(Run()));
@@ -175,7 +179,45 @@ public class PadWitness : IModPlugin
         yield return Tap("U");Check(Selected==nav.onUp.name,"up before Mods");
         }
         source="UI";
+        Check(ShelteredMenu.PreviousPrompt=="LB" && ShelteredMenu.NextPrompt=="RB","Xbox prompts");
+        var hidden=new GameObject("Hidden menu");
+        ShelteredMenu.Attach(hidden,delegate { throw new InvalidOperationException("expected close failure"); });
+        hidden.SetActive(false);
+        yield return null;
+        var blocking=AccessTools.Property(typeof(ShelteredMenu),"Blocking");
+        Check(!(bool)blocking.GetValue(null,null),"hidden menu releases input");
+        hidden.SetActive(true);
+        yield return Tap("1");
+        Check(!hidden.activeSelf && !(bool)blocking.GetValue(null,null),"throwing back releases input");
+        UnityEngine.Object.Destroy(hidden);
+
+        // Exercise the actual Xbox Focus reads before LateUpdate with a live HUD target.
+        var active=AccessTools.Field(typeof(UIPanelManager),"m_bInputActive");
+        var panels=UIPanelManager.instance;
+        bool wasActive=panels.IsGameInputActive();
+        active.SetValue(panels,true);
+        var hud=new GameObject("HUD command");
         int hits=0;
+        ShelteredMenu.RegisterAction(hud,"HUD",delegate { hits++; });
+        foreach(bool chord in new[]{false,true,false})
+        {
+            trigger=chord;
+            yield return null;
+            key="9";down=Time.frameCount+1;up=down+2;
+            yield return null;
+            Check(PlatformInput.GetButtonDown(PlatformInput.InputButton.Focus)==!chord &&
+                PlatformInput.GetButtonDown(PlatformInput.InputButton.Focus)==!chord,"cursor and camera Focus chord="+chord);
+            yield return null;
+            Check((bool)blocking.GetValue(null,null)==chord,"HUD list chord="+chord);
+            yield return null;yield return null;
+            trigger=false;
+            if(chord) yield return Tap("0");
+        }
+        Check(hits==1,"one HUD action");
+        hud.SetActive(false);
+        UnityEngine.Object.Destroy(hud);
+        active.SetValue(panels,wasActive);
+        hits=0;
         ShelteredMenu.RegisterAction(mods,"Fixture",delegate { hits++; });
         yield return Tap("9");yield return Tap("1");Check(hits==0 && Menu==null,"action B");
         yield return Tap("9");yield return Tap("0");Check(hits==1 && Menu==null,"action A");
@@ -183,6 +225,19 @@ public class PadWitness : IModPlugin
         yield return Tap("D");yield return Tap("0");yield return new WaitForSeconds(1);
         Check(Menu!=null && Menu.Focused!=null,"Mods");
         var manager=Menu;
+        var box=MessageBox.Show(MessageBoxButtons.YesNo_Buttons,"Popup fixture");
+        yield return new WaitForSeconds(0.5f);
+        Check(Menu==null,"native popup takes focus");
+        var overlay=new GameObject("Overlay");
+        var over=ShelteredMenu.Attach(overlay,delegate { overlay.SetActive(false); });
+        yield return null;
+        Check(Menu==over,"overlay above popup");
+        yield return Tap("1");
+        Check(!overlay.activeSelf && UIPanelManager.instance.GetTopPanel()==box,"B only dismisses overlay");
+        UnityEngine.Object.Destroy(overlay);
+        box.NoButtonPressed();
+        yield return new WaitForSeconds(0.8f);
+        Check(Menu==manager && Menu.HasFocus,"Mods resumes after popup");
         var first=Menu.Focused;
         yield return Tap("5");Check(!first.activeInHierarchy,"scroll mods RB");
         yield return Tap("4");Check(first.activeInHierarchy,"scroll mods LB");
@@ -249,8 +304,18 @@ public class PadWitness : IModPlugin
         var archive=new GameObject("HistoryFixture");
         archive.transform.parent=slot.transform;
         archive.AddComponent<BoxCollider>();
-        AccessTools.Method(typeof(ShelteredMenu).Assembly.GetType("ShelteredAPI.Saves.Paging.SlotMenuLink"),"Archive")
-            .Invoke(null,new object[]{slot,archive});
+        var bind=AccessTools.Method(typeof(ShelteredMenu).Assembly.GetType("ShelteredAPI.Saves.Paging.SlotMenuLink"),"Archive");
+        var slotNav=slot.GetComponent<UIKeyNavigation>();
+        var icon=slotNav.onLeft;
+        var neighbor=new GameObject("Native neighbor");
+        slotNav.onLeft=neighbor;
+        bind.Invoke(null,new object[]{slot,archive});
+        var other=neighbor.AddComponent<UIKeyNavigation>();
+        bind.Invoke(null,new object[]{slot,archive});
+        Check(other.onLeft==null && archive.GetComponent<UIKeyNavigation>()==null,"missing verification icon");
+        slotNav.onLeft=icon;
+        UnityEngine.Object.Destroy(neighbor);
+        bind.Invoke(null,new object[]{slot,archive});
         yield return Tap("L");Check(Selected==archive.name,"left history");
         yield return Tap("R");Check(Selected.StartsWith("VerificationBtn"),"right history");
         yield return Tap("0");Check(Menu!=null && Menu.Focused!=null,"details mismatched");

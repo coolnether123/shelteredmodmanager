@@ -3,23 +3,10 @@ using System.Collections.Generic;
 
 namespace ModAPI.InputServices
 {
-    public enum MenuButton { Accept, Back, Previous, Next }
     public enum MenuDirection { None, Up, Down, Left, Right }
 
     public static class MenuNavigation
     {
-        public static string Prompt(MenuButton button)
-        {
-            switch (button)
-            {
-                case MenuButton.Accept: return "A";
-                case MenuButton.Back: return "B";
-                case MenuButton.Previous: return "LB";
-                case MenuButton.Next: return "RB";
-                default: throw new ArgumentOutOfRangeException("button");
-            }
-        }
-
         public static int Page(bool previous, bool next)
         {
             return previous == next ? 0 : previous ? -1 : 1;

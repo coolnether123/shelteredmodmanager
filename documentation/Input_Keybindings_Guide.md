@@ -11,12 +11,12 @@ Use `ModAPI.InputActions` when your mod needs a configurable action. Reference `
 
 ## Controller navigation
 
-Use `ShelteredAPI.ShelteredMenu` from `SMM/bin/ShelteredAPI.dll` for in-game menus. No direct ModAPI calls are needed for controller support. Standard mod settings already support the pad.
+Use `ShelteredAPI.UI.ShelteredMenu` from `SMM/bin/ShelteredAPI.dll` for in-game menus. No direct ModAPI calls are needed for controller support. Standard mod settings already support the pad.
 
 For a custom NGUI window, attach once to its active root. Make each target a child with an enabled BoxCollider and a UIButton click delegate, a UIEventListener click handler or a UIInput. Disable the collider or deactivate the object while the action is unavailable.
 
 ```csharp
-using ShelteredAPI;
+using ShelteredAPI.UI;
 
 var menu = ShelteredMenu.Attach(window, () => window.SetActive(false));
 UIEventListener.Get(applyButton).onClick = go => ApplyChanges();
@@ -30,7 +30,7 @@ When adding a control to a vanilla panel or the HUD, register the same callback 
 ShelteredMenu.RegisterAction(nextArrow, "Next expedition page", ShowNextPage);
 ```
 
-Click the right stick (RS) to select a mod action and click it again to cycle. A runs the highlighted command and B leaves the list. Registering again replaces that target's handler. Keep each target under its owning panel and hide or disable it when the action is unavailable. The handler should recheck that its target is still valid before changing game state.
+On a panel, click the right stick (RS) to select a mod action. In the shelter, hold the camera-speed trigger and click RS to open HUD actions. RS alone focuses the camera. Once the list opens, click RS to cycle. A runs the highlighted command and B leaves the list. Registering again replaces that target's handler. Keep each target under its owning panel and hide or disable it when the action is unavailable. The handler should recheck that its target is still valid before changing game state.
 
 ## Registering a mod action
 

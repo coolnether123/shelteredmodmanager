@@ -152,8 +152,8 @@ namespace ShelteredAPI.UI
             if (_instance == gameObject)
                 _instance = null;
             _lastClosedFrame = Time.frameCount;
-            DisposeResources();
-            Destroy(gameObject);
+            try { DisposeResources(); }
+            finally { Destroy(gameObject); }
         }
 
         private void OnDestroy()

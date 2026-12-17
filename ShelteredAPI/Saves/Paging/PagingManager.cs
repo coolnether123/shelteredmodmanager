@@ -4,6 +4,8 @@ using ShelteredAPI.Saves;
 using UnityEngine;
 using ModAPI.Core;
 
+using ShelteredAPI.UI;
+
 namespace ShelteredAPI.Saves.Paging
 {
     /// <summary>

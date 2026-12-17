@@ -8,6 +8,8 @@ using ShelteredAPI.Saves;
 using ShelteredAPI.Saves.Backups;
 using ShelteredAPI.Saves.Runtime;
 using UnityEngine;
+using ShelteredAPI.UI;
+
 namespace ShelteredAPI.Saves.Paging{
     internal static class SlotSelectionPatchCoordinator
     {

@@ -11,6 +11,8 @@ using ShelteredAPI.UI.FieldManual.Animations;
 using ShelteredAPI.UI.FieldManual.Panels;
 using UnityEngine;
 
+using ShelteredAPI.UI;
+
 namespace ShelteredAPI.Scenarios.Presentation.Selection
 {
     /// <summary>
@@ -542,7 +544,6 @@ namespace ShelteredAPI.Scenarios.Presentation.Selection
             GameObject root = gameObject;
             GameObject overlay = root.transform.parent != null ? root.transform.parent.gameObject : root;
             _instance = null;
-            if (_dataSource != null) _dataSource.CancelRefreshes();
             if (restoreUnderlyingPanel)
             {
                 StartCoroutine(CloseAfterUnderlyingFirstRender(root, overlay));
@@ -551,18 +552,27 @@ namespace ShelteredAPI.Scenarios.Presentation.Selection
 
             _underlyingSuppression = null;
             _adapter = null;
-            overlay.SetActive(false);
-            if (_renderer != null) { _renderer.Dispose(); _renderer = null; }
-            Destroy(root);
+            FinishClose(root, overlay);
         }
 
         private IEnumerator CloseAfterUnderlyingFirstRender(GameObject root, GameObject overlay)
         {
-            RestoreUnderlyingPanel();
-            yield return new WaitForEndOfFrame();
-            overlay.SetActive(false);
-            if (_renderer != null) { _renderer.Dispose(); _renderer = null; }
-            Destroy(root);
+            try
+            {
+                RestoreUnderlyingPanel();
+                yield return new WaitForEndOfFrame();
+            }
+            finally { FinishClose(root, overlay); }
+        }
+
+        private void FinishClose(GameObject root, GameObject overlay)
+        {
+            try
+            {
+                overlay.SetActive(false);
+                if (_renderer != null) { _renderer.Dispose(); _renderer = null; }
+            }
+            finally { Destroy(root); }
         }
 
         private void OnDestroy()
