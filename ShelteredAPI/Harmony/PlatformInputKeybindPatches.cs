@@ -21,32 +21,76 @@ namespace ShelteredAPI.Harmony
         StartupTiming = PatchStartupTiming.MenuCritical)]
     internal static class PlatformInputKeybindPatches
     {
-        [HarmonyPatch(typeof(UICamera), "ProcessOthers")]
-        [HarmonyPrefix]
+        // Keep the six controller hooks out of mouse startup and remove only our
+        // hooks when the player switches back in Settings.
+        private const string ControllerOwner = "ShelteredModManager.ShelteredAPI.Controller";
+        private static HarmonyLib.Harmony controllerHooks;
+
+        [HarmonyPatch(typeof(PlatformInput), "UpdateInputMethod")]
+        [HarmonyPostfix]
+        private static void UpdateControllerHooks()
+        {
+            if (ShelteredMenu.Controller == (controllerHooks != null)) return;
+            try
+            {
+                if (!ShelteredMenu.Controller)
+                {
+                    RemoveControllerHooks();
+                    return;
+                }
+
+                controllerHooks = new HarmonyLib.Harmony(ControllerOwner);
+                var bridge = typeof(PlatformInputKeybindPatches);
+                var xbox = typeof(PlatformInput_XBoxOne);
+                var button = new[] { typeof(PlatformInput.InputButton) };
+                controllerHooks.Patch(AccessTools.Method(typeof(UICamera), "ProcessOthers"),
+                    prefix: new HarmonyMethod(bridge, nameof(RouteMenuInput)));
+                controllerHooks.Patch(AccessTools.Method(typeof(UIPanelManager), "Update"),
+                    prefix: new HarmonyMethod(bridge, nameof(RoutePanelInput)));
+                controllerHooks.Patch(AccessTools.Method(xbox, "GetButtonDown", button),
+                    prefix: new HarmonyMethod(bridge, nameof(BlockGameGetButtonDown)));
+                controllerHooks.Patch(AccessTools.Method(xbox, "GetButtonUp", button),
+                    prefix: new HarmonyMethod(bridge, nameof(BlockGameGetButtonUp)));
+                controllerHooks.Patch(AccessTools.Method(xbox, "GetButtonHeld", button),
+                    prefix: new HarmonyMethod(bridge, nameof(BlockGameGetButtonHeld)));
+                controllerHooks.Patch(AccessTools.Method(xbox, "GetInputAxis", new[] { typeof(PlatformInput.MenuInputAxis) }),
+                    postfix: new HarmonyMethod(bridge, nameof(MenuDirections)));
+            }
+            catch (System.Exception error)
+            {
+                MMLog.WriteError("Could not enable controller navigation: " + error);
+                RemoveControllerHooks();
+            }
+        }
+
+        private static void RemoveControllerHooks()
+        {
+            if (controllerHooks == null) return;
+            try
+            {
+                controllerHooks.UnpatchAll(ControllerOwner);
+                controllerHooks = null;
+            }
+            catch (System.Exception error)
+            {
+                MMLog.WriteError("Could not remove controller navigation hooks: " + error);
+            }
+        }
+
         private static bool RouteMenuInput() { return !ShelteredMenu.Blocking; }
 
-        [HarmonyPatch(typeof(UIPanelManager), "Update")]
-        [HarmonyPrefix]
         private static bool RoutePanelInput() { return !ShelteredMenu.Blocking; }
 
-        [HarmonyPatch(typeof(PlatformInput_XBoxOne), "GetButtonDown", new System.Type[] { typeof(PlatformInput.InputButton) })]
-        [HarmonyPrefix]
         private static bool BlockGameGetButtonDown(PlatformInput.InputButton button)
         {
             return !ShelteredMenu.Blocking && !(button == PlatformInput.InputButton.Focus &&
                 ShelteredMenu.Controller && MenuAction.ClaimsStick());
         }
 
-        [HarmonyPatch(typeof(PlatformInput_XBoxOne), "GetButtonUp", new System.Type[] { typeof(PlatformInput.InputButton) })]
-        [HarmonyPrefix]
         private static bool BlockGameGetButtonUp() { return !ShelteredMenu.Blocking; }
 
-        [HarmonyPatch(typeof(PlatformInput_XBoxOne), "GetButtonHeld", new System.Type[] { typeof(PlatformInput.InputButton) })]
-        [HarmonyPrefix]
         private static bool BlockGameGetButtonHeld() { return !ShelteredMenu.Blocking; }
 
-        [HarmonyPatch(typeof(PlatformInput_XBoxOne), "GetInputAxis", new System.Type[] { typeof(PlatformInput.MenuInputAxis) })]
-        [HarmonyPostfix]
         private static void MenuDirections(PlatformInput.MenuInputAxis axis, ref float __result, string ___activePadPrefix)
         {
             if (!ShelteredMenu.Controller || Mathf.Abs(__result) >= 0.5f) return;
